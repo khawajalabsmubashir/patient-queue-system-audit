@@ -363,14 +363,15 @@ function UnifiedTokenQueueCard() {
               )}
             </div>
 
-            <div className="my-4 sm:my-5">
+            <div className="my-4 min-h-[96px] sm:my-5">
               <div className="tabular text-5xl font-extrabold tracking-tight text-foreground sm:text-6xl">
                 {activeToken || "—"}
               </div>
               {!activeToken && !isSimulating && (
                 <p className="mt-2 text-xs text-muted-foreground">
-                  No upcoming appointment token yet. Book an appointment or click Simulate Queue to
-                  preview.
+                  {appts.data === null
+                    ? "Checking your active clinic token…"
+                    : "No upcoming appointment token yet. Book an appointment or click Simulate Queue to preview."}
                 </p>
               )}
             </div>
@@ -462,7 +463,7 @@ function UnifiedTokenQueueCard() {
 
           <div>
             <h3 className="mb-2.5 text-sm font-bold text-foreground">Queue</h3>
-            <div className="space-y-2">
+            <div className="min-h-[124px] space-y-2">
               {queueRows.length > 0 ? (
                 queueRows.map((row, index) => (
                   <div
@@ -533,7 +534,7 @@ function FollowUpSmallMessage() {
   return (
     <section
       aria-label="Follow-up message"
-      className="flex flex-col justify-between gap-2.5 rounded-2xl border border-border bg-card px-5 py-3.5 sm:flex-row sm:items-center sm:px-6"
+      className="flex min-h-[54px] flex-col justify-between gap-2.5 rounded-2xl border border-border bg-card px-5 py-3.5 sm:flex-row sm:items-center sm:px-6"
     >
       <div className="flex min-w-0 items-start gap-3 sm:items-center">
         <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-primary-soft text-primary">
@@ -550,6 +551,10 @@ function FollowUpSmallMessage() {
               {latestFollowup.instructions
                 ? ` — ${latestFollowup.instructions}`
                 : " — Follow-up visit recommended."}
+            </span>
+          ) : !summary.data && !summary.error ? (
+            <span className="text-muted-foreground">
+              Checking follow-up guidance…
             </span>
           ) : (
             <span className="text-muted-foreground">
@@ -582,7 +587,7 @@ function HistoryMyVisitsCard() {
 
   return (
     <section aria-label="History and my visits" className="surface p-5 sm:p-7">
-      <div className="flex flex-col gap-4 border-b border-border pb-5 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex min-h-[56px] flex-col gap-4 border-b border-border pb-5 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h2 className="text-lg font-bold text-foreground sm:text-xl">
             History &amp; My Visits

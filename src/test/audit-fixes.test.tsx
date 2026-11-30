@@ -372,7 +372,7 @@ describe("Audit fixes verification", () => {
     expect(footer).toHaveTextContent("Health Point");
     expect(footer).toHaveTextContent("Dr. Umar Zafar Ali");
     expect(footer).toHaveTextContent("Plot 12, Clifton Block 5");
-    expect(footer).toHaveTextContent("03001112233");
+    expect(footer).toHaveTextContent("+92 42 3500 1200");
     expect(footer).toHaveTextContent(/All rights reserved/i);
     expect(within(footer).getByRole("link", { name: /Google Maps Directions Link/i })).toBeVisible();
     expect(within(footer).getByRole("link", { name: /Profile & Account/i })).toHaveAttribute(

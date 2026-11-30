@@ -4,12 +4,12 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import {
   GlobalSearch,
   PatientSummary,
-  OperationalReports,
   FollowUps,
   AccountSettings,
   BrandingSettings,
   DataManagement,
 } from "@/components/final-operations";
+import { OperationalReports } from "@/components/operational-analytics";
 import { AppointmentCalendar } from "@/components/appointment-calendar";
 const fixture = vi.hoisted(() => ({ api: vi.fn(), selected: "northstar", role: "admin" }));
 vi.mock("@/api/client", () => ({ api: fixture.api }));

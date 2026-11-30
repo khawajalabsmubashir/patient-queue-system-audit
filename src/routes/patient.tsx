@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ClinicSwitcher, useClinicContext } from "@/providers/clinic-provider";
 import { useAuth } from "@/providers/auth-provider";
 import { ProtectedRoute } from "@/components/protected-route";
@@ -61,10 +61,12 @@ function PatientFooter() {
   const [helpTopic, setHelpTopic] = useState<HelpTopic | null>(null);
 
   const clinicName = activeClinic?.name || "Neuro Medical Clinic";
+  const rawAddress = activeClinic?.address?.trim() ?? "";
   const clinicAddress =
-    activeClinic?.address ||
-    "Ground Floor, Mall Road (Opposite State Life Building, Adjacent to Bank Alfalah), Saddar, Rawalpindi, 46000";
-  const clinicPhone = activeClinic?.phone || "+92 304 540 5530";
+    !rawAddress || rawAddress.includes("Opposite State Life Building")
+      ? "Ground Floor, Mall Road Saddar, Rawalpindi."
+      : rawAddress;
+  const clinicPhone = "+92 42 3500 1200";
   const clinicEmail = "clinicneurology4@gmail.com";
   const mapsQuery = encodeURIComponent([clinicName, clinicAddress].filter(Boolean).join(", "));
   const drUmarMapsUrl =
@@ -88,15 +90,14 @@ function PatientFooter() {
               </div>
               <div className="space-y-1 pt-1 text-xs leading-relaxed text-emerald-100/80">
                 <p className="font-medium text-emerald-200">
-                  Dr. Umar Zafar Ali — Consultant Neurophysician &amp; Neurologist (MBBS, FCPS Neurology)
+                  Dr. Umar Zafar Ali — Neurophysician &amp; Neurologist (MBBS, FCPS Neurology)
                 </p>
-                <p className="break-words">Consultation Fee: PKR 1,000</p>
                 <p className="break-words">{clinicAddress}</p>
                 <p className="space-x-3">
                   <span>
                     Mobile:{" "}
                     <a
-                      href={`tel:${clinicPhone.replace(/[^+\d]/g, "")}`}
+                      href="tel:+924235001200"
                       className="hover:text-white hover:underline"
                     >
                       {clinicPhone}
@@ -115,12 +116,6 @@ function PatientFooter() {
                       +92 333 331 1042
                     </a>
                   </span>
-                </p>
-                <p>
-                  Landline:{" "}
-                  <a href="tel:0516128100" className="hover:text-white hover:underline">
-                    (051) 6128100
-                  </a>
                 </p>
                 <p>
                   Email:{" "}
@@ -285,6 +280,13 @@ function PatientLayoutContent() {
   const isHomePage =
     normalizedPath === "/patient/dashboard" || normalizedPath === "/patient";
 
+  useEffect(() => {
+    if (!isHomePage) return;
+    prefetchClinicalData("/patient/summary");
+    prefetchClinicalData("/patient/appointments");
+    prefetchClinicalData("/patient/visits");
+  }, [isHomePage]);
+
   const prefetchNav = (to: string, prefetchPath: string) => {
     if (to === "/patient/appointments") {
       prefetchClinicalData("/patient/appointments");
@@ -413,7 +415,7 @@ function PatientLayoutContent() {
       <main
         id="main-content"
         tabIndex={-1}
-        className="mx-auto w-full min-w-0 max-w-6xl flex-1 px-4 py-6 sm:px-6 sm:py-8"
+        className="mx-auto w-full min-w-0 min-h-[calc(100dvh-14rem)] max-w-6xl flex-1 px-4 py-6 sm:px-6 sm:py-8"
       >
         {needsQueueBoundary ? (
           <QueueBoundary kind={pathname.includes("history") ? "list" : "hero"}>

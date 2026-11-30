@@ -1,17 +1,6 @@
-import { Suspense, lazy } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { ClinicalLoading } from "@/components/clinical";
-
-const OperationalAnalytics = lazy(() =>
-  import("@/components/operational-analytics").then((m) => ({
-    default: m.OperationalAnalytics,
-  })),
-);
+import { OperationalAnalytics } from "@/components/operational-analytics";
 
 export const Route = createFileRoute("/admin/analytics")({
-  component: () => (
-    <Suspense fallback={<ClinicalLoading error="" retry={() => {}} />}>
-      <OperationalAnalytics />
-    </Suspense>
-  ),
+  component: () => <OperationalAnalytics />,
 });

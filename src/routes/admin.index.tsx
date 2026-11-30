@@ -20,7 +20,38 @@ export function Today() {
       window.removeEventListener("queuecare:updated", reload);
     };
   }, [selected]);
-  if (!remote.data) return <ClinicalLoading error={remote.error} retry={remote.reload} />;
+  if (!remote.data) {
+    if (remote.error) return <ClinicalLoading error={remote.error} retry={remote.reload} />;
+    return (
+      <>
+        <PageHeader
+          title="Today"
+          sub={selected === "all" ? "All clinics" : "Loading clinic summary…"}
+          right={
+            <a href="/admin/appointments">
+              <Btn variant="secondary">View appointments</Btn>
+            </a>
+          }
+        />
+        <dl className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-4">
+          {["Patients today", "Waiting now", "Completed", "Active appointments"].map((label) => (
+            <div className="surface min-h-[92px] p-4" key={label}>
+              <dt className="text-xs text-muted-foreground">{label}</dt>
+              <dd className="mt-2 h-8 w-16 animate-pulse rounded-md bg-muted" />
+            </div>
+          ))}
+        </dl>
+        <section className="surface mb-6 min-h-[124px] p-5">
+          <h2 className="font-semibold">Live queue</h2>
+          <p className="mt-3 text-sm text-muted-foreground">Loading live queue status…</p>
+        </section>
+        <section className="surface min-h-[108px] p-5">
+          <h2 className="font-semibold">Needs attention</h2>
+          <p className="mt-3 text-sm text-muted-foreground">Checking pending appointments…</p>
+        </section>
+      </>
+    );
+  }
   const d = remote.data,
     waiting = d.queue.filter((t) => t.status === "waiting"),
     serving = d.queue.filter((t) => t.status === "serving"),

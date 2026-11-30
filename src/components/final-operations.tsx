@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import type { PrintBrandingData } from "@/types/clinical-workflow";
 import { AppointmentSlotPicker } from "@/components/appointment-slot-picker";
-import { Suspense, lazy, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "@/api/client";
 import { useClinicContext } from "@/providers/clinic-provider";
 import { Btn, Field, PageHeader } from "@/components/qc";
@@ -21,20 +21,6 @@ const today = () =>
     day: "2-digit",
   }).format(new Date());
 
-const LazyOperationalAnalytics = lazy(() =>
-  import("@/components/operational-analytics").then((m) => ({
-    default: m.OperationalAnalytics,
-  })),
-);
-
-export function OperationalAnalytics({ reports = false }: { reports?: boolean }) {
-  return (
-    <Suspense fallback={<ClinicalLoading error="" retry={() => {}} />}>
-      <LazyOperationalAnalytics reports={reports} />
-    </Suspense>
-  );
-}
-export const OperationalReports = OperationalAnalytics;
 export function GlobalSearch() {
   const [open, setOpen] = useState(false),
     [term, setTerm] = useState(""),
