@@ -7,7 +7,7 @@ import { z } from "zod";
 import { atomic, one, many, type Database } from "../db/database.ts";
 import { ApiError } from "../middleware/auth.ts";
 import { clinicDayKey } from "../../src/domain/queue.js";
-import { clinicValue, publicQueue } from "./queueService.ts";
+import { clinicValue } from "./queueService.ts";
 import type { ManagedClinic, AllClinicsState, Appointment } from "../../src/types/local.ts";
 
 export async function listClinics(db: Database, includeInactive = false): Promise<ManagedClinic[]> {
@@ -184,45 +184,67 @@ export async function saveClinic(
 }
 export async function allClinicsState(db: Database): Promise<AllClinicsState> {
   const day = clinicDayKey();
-  const clinics = await Promise.all(
-    (await listClinics(db, true)).map(async (clinic) => {
-      const pub = await publicQueue(db, clinic.id);
-      const counts = await one<{ patients: number; completed: number }>(
-        db,
-        "SELECT CAST(COUNT(DISTINCT t.patient_id) AS INTEGER) patients, CAST(COALESCE(SUM(CASE WHEN t.status='completed' THEN 1 ELSE 0 END),0) AS INTEGER) completed FROM tokens t JOIN daily_queues q ON q.id=t.queue_id WHERE q.clinic_id=? AND q.queue_date=?",
-        clinic.id,
-        day,
-      );
-      const appt = await one<{ n: number }>(
-        db,
-        "SELECT CAST(COUNT(*) AS INTEGER) n FROM appointments WHERE clinic_id=? AND substr(scheduled_at,1,10)=? AND status<>'cancelled'",
-        clinic.id,
-        day,
-      );
-      return {
-        clinic,
-        status: pub.status,
-        waiting: pub.waitingTokens.length,
-        currentToken: pub.currentToken,
-        appointments: appt!.n,
-        completed: counts!.completed,
-        patients: counts!.patients,
-      };
-    }),
-  );
-  const distinct = await one<{ n: number }>(
-    db,
-    "SELECT CAST(COUNT(DISTINCT t.patient_id) AS INTEGER) n FROM tokens t JOIN daily_queues q ON q.id=t.queue_id WHERE q.queue_date=?",
-    day,
-  );
+  const [clinicList, queues, liveTokens, tokenCounts, apptCounts, distinct] = await Promise.all([
+    listClinics(db, true),
+    many<{ clinic_id: string; status: "open" | "paused" | "closed" }>(
+      db,
+      "SELECT clinic_id, status FROM daily_queues WHERE queue_date=?",
+      day,
+    ),
+    many<{ clinic_id: string; status: string; token_code: string }>(
+      db,
+      "SELECT q.clinic_id, t.status, t.token_code FROM tokens t JOIN daily_queues q ON q.id=t.queue_id JOIN appointments a ON a.id=t.appointment_id JOIN clinics c ON c.id=a.clinic_id WHERE q.queue_date=? AND t.status IN ('waiting','serving') AND a.status='scheduled' AND c.active=1",
+      day,
+    ),
+    many<{ clinic_id: string; patients: number; completed: number }>(
+      db,
+      "SELECT q.clinic_id, CAST(COUNT(DISTINCT t.patient_id) AS INTEGER) patients, CAST(COALESCE(SUM(CASE WHEN t.status='completed' THEN 1 ELSE 0 END),0) AS INTEGER) completed FROM tokens t JOIN daily_queues q ON q.id=t.queue_id WHERE q.queue_date=? GROUP BY q.clinic_id",
+      day,
+    ),
+    many<{ clinic_id: string; n: number }>(
+      db,
+      "SELECT clinic_id, CAST(COUNT(*) AS INTEGER) n FROM appointments WHERE substr(scheduled_at,1,10)=? AND status<>'cancelled' GROUP BY clinic_id",
+      day,
+    ),
+    one<{ n: number }>(
+      db,
+      "SELECT CAST(COUNT(DISTINCT t.patient_id) AS INTEGER) n FROM tokens t JOIN daily_queues q ON q.id=t.queue_id WHERE q.queue_date=?",
+      day,
+    ),
+  ]);
+  const queueStatusByClinic = new Map(queues.map((q) => [q.clinic_id, q.status]));
+  const waitingByClinic = new Map<string, number>();
+  const servingByClinic = new Map<string, string>();
+  for (const row of liveTokens) {
+    if (row.status === "waiting") {
+      waitingByClinic.set(row.clinic_id, (waitingByClinic.get(row.clinic_id) ?? 0) + 1);
+    } else if (row.status === "serving" && !servingByClinic.has(row.clinic_id)) {
+      servingByClinic.set(row.clinic_id, row.token_code);
+    }
+  }
+  const countsByClinic = new Map(tokenCounts.map((r) => [r.clinic_id, r]));
+  const apptsByClinic = new Map(apptCounts.map((r) => [r.clinic_id, r.n]));
+  const clinics = clinicList.map((clinic) => {
+    const cCounts = countsByClinic.get(clinic.id);
+    const status = clinic.active === false ? "unavailable" : (queueStatusByClinic.get(clinic.id) ?? "unavailable");
+    return {
+      clinic,
+      status,
+      waiting: waitingByClinic.get(clinic.id) ?? 0,
+      currentToken: servingByClinic.get(clinic.id) ?? null,
+      appointments: apptsByClinic.get(clinic.id) ?? 0,
+      completed: cCounts?.completed ?? 0,
+      patients: cCounts?.patients ?? 0,
+    };
+  });
   return {
     clinics,
     totals: {
       clinics: clinics.length,
-      patients: distinct!.n,
-      waiting: clinics.reduce((s, c) => s + c.waiting, 0),
-      appointments: clinics.reduce((s, c) => s + c.appointments, 0),
-      completed: clinics.reduce((s, c) => s + c.completed, 0),
+      patients: distinct?.n ?? 0,
+      waiting: clinics.reduce((sum, c) => sum + c.waiting, 0),
+      appointments: clinics.reduce((sum, c) => sum + c.appointments, 0),
+      completed: clinics.reduce((sum, c) => sum + c.completed, 0),
     },
   };
 }

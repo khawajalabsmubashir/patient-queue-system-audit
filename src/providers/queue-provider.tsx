@@ -144,7 +144,10 @@ export function QueueProvider({
   }, [day]);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
-    const timer = setInterval(() => setDay(clinicDayKey()), 15000);
+    const timer = setInterval(() => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      setDay(clinicDayKey());
+    }, 30000);
     return () => clearInterval(timer);
   }, []);
   useEffect(() => {
@@ -246,32 +249,49 @@ export function QueueProvider({
       void refresh();
     };
     refreshNow();
-    const socket = io({
-      withCredentials: true,
-      transports: ["websocket"],
-      path: import.meta.env["VITE_SOCKET_PATH"] ?? "/socket.io",
-      addTrailingSlash: !import.meta.env["VITE_SOCKET_PATH"],
-    });
-    socket.on("queue:updated", () => {
+    const socketDisabled = import.meta.env["VITE_DISABLE_SOCKET"] === "1";
+    const socket = socketDisabled
+      ? null
+      : io({
+          withCredentials: true,
+          transports: ["websocket"],
+          path: import.meta.env["VITE_SOCKET_PATH"] ?? "/socket.io",
+          addTrailingSlash: !import.meta.env["VITE_SOCKET_PATH"],
+          reconnectionAttempts: 2,
+          reconnectionDelay: 5000,
+          reconnectionDelayMax: 15000,
+        });
+    if (socket) {
+      socket.on("queue:updated", () => {
+        refreshNow();
+        window.dispatchEvent(new Event("queuecare:updated"));
+      });
+      let connectedOnce = false;
+      socket.on("connect", () => {
+        if (!connectedOnce) {
+          connectedOnce = true;
+          return;
+        }
+        refreshNow();
+      });
+    }
+    const pollIfVisible = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
       refreshNow();
-      window.dispatchEvent(new Event("queuecare:updated"));
-    });
-    let connectedOnce = false;
-    socket.on("connect", () => {
-      if (!connectedOnce) {
-        connectedOnce = true;
-        return;
-      }
-      refreshNow();
-    });
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") refreshNow();
+    };
     window.addEventListener("queuecare:refresh", refreshNow);
-    const timer = setInterval(refreshNow, 30000);
+    document.addEventListener("visibilitychange", onVisibility);
+    const timer = setInterval(pollIfVisible, 30000);
     return () => {
       active = false;
       controller.abort();
       clearInterval(timer);
-      socket.disconnect();
+      socket?.disconnect();
       window.removeEventListener("queuecare:refresh", refreshNow);
+      document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [role, uid, authLoading, publicOnly, day, historyDate, selectedQueueDate, attempt, selected]);
   return (
@@ -295,7 +315,10 @@ export function useLiveQueue() {
   if (!state) throw new Error("QueueProvider is required.");
   const [clock, setClock] = useState(Date.now);
   useEffect(() => {
-    const timer = setInterval(() => setClock(Date.now()), 30000);
+    const timer = setInterval(() => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      setClock(Date.now());
+    }, 30000);
     return () => clearInterval(timer);
   }, []);
   const queue = state.queue.map((entry) =>

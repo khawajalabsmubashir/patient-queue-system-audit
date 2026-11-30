@@ -199,32 +199,73 @@ export async function publicQueue(
   };
 }
 export async function patientState(db: Database, uid: string, clinicId = "northstar") {
-  const appointmentClinic = await one<{ clinic_id: string }>(
-    db,
-    "SELECT a.clinic_id FROM appointments a JOIN tokens t ON t.appointment_id=a.id JOIN clinics c ON c.id=a.clinic_id WHERE a.patient_id=? AND substr(a.scheduled_at,1,10)=? AND a.status='scheduled' AND t.status IN ('waiting','serving','skipped') AND c.active=1 ORDER BY CASE WHEN t.status='serving' THEN 0 ELSE 1 END,a.scheduled_at LIMIT 1",
-    uid,
-    clinicDayKey(),
-  );
-  if (appointmentClinic) clinicId = appointmentClinic.clinic_id;
-  const q = await currentQueue(db, clinicId);
-  const last = q
-    ? await one<TokenRow>(
-        db,
-        tokenSelect +
-          " WHERE t.queue_id=? AND t.patient_id=? AND t.appointment_id IS NOT NULL AND t.status IN ('waiting','serving','skipped') AND a.status='scheduled' AND c.active=1 ORDER BY a.scheduled_at,t.id LIMIT 1",
-        q.id,
-        uid,
-      )
-    : undefined;
-  const history = (
-    await many<TokenRow>(
+  const day = clinicDayKey();
+  const [appointmentClinic, historyRows] = await Promise.all([
+    one<{ clinic_id: string }>(
+      db,
+      "SELECT a.clinic_id FROM appointments a JOIN tokens t ON t.appointment_id=a.id JOIN clinics c ON c.id=a.clinic_id WHERE a.patient_id=? AND substr(a.scheduled_at,1,10)=? AND a.status='scheduled' AND t.status IN ('waiting','serving','skipped') AND c.active=1 ORDER BY CASE WHEN t.status='serving' THEN 0 ELSE 1 END,a.scheduled_at LIMIT 1",
+      uid,
+      day,
+    ),
+    many<TokenRow>(
       db,
       tokenSelect + " WHERE t.patient_id=? ORDER BY t.joined_at DESC,t.rowid DESC LIMIT 100",
       uid,
-    )
-  ).map(tokenValue);
-  const pub = await publicQueue(db, clinicId),
-    mine = last ? tokenValue(last) : null;
+    ),
+  ]);
+  if (appointmentClinic) clinicId = appointmentClinic.clinic_id;
+  const [clinic, q] = await Promise.all([clinicValue(db, clinicId), currentQueue(db, clinicId, day)]);
+  const [last, waiting, serving, updatedRow] = await Promise.all([
+    q
+      ? one<TokenRow>(
+          db,
+          tokenSelect +
+            " WHERE t.queue_id=? AND t.patient_id=? AND t.appointment_id IS NOT NULL AND t.status IN ('waiting','serving','skipped') AND a.status='scheduled' AND c.active=1 ORDER BY a.scheduled_at,t.id LIMIT 1",
+          q.id,
+          uid,
+        )
+      : Promise.resolve(undefined),
+    q
+      ? many<{ token_code: string; queue_order: number }>(
+          db,
+          "SELECT t.token_code,ROW_NUMBER() OVER(ORDER BY a.scheduled_at,t.id) queue_order FROM tokens t JOIN appointments a ON a.id=t.appointment_id JOIN clinics c ON c.id=a.clinic_id WHERE t.queue_id=? AND t.status='waiting' AND a.status='scheduled' AND c.active=1 ORDER BY a.scheduled_at,t.id LIMIT 999",
+          q.id,
+        )
+      : Promise.resolve([]),
+    q
+      ? one<{ token_code: string }>(
+          db,
+          "SELECT t.token_code FROM tokens t JOIN appointments a ON a.id=t.appointment_id JOIN clinics c ON c.id=a.clinic_id WHERE t.queue_id=? AND t.status='serving' AND a.status='scheduled' AND c.active=1",
+          q.id,
+        )
+      : Promise.resolve(undefined),
+    one<{ stamp: string }>(
+      db,
+      "SELECT MAX(stamp) AS stamp FROM (SELECT updated_at AS stamp FROM clinics WHERE id=? UNION ALL SELECT updated_at AS stamp FROM daily_queues WHERE clinic_id=? UNION ALL SELECT t.updated_at AS stamp FROM tokens t JOIN daily_queues q ON q.id=t.queue_id WHERE q.clinic_id=?) AS updates",
+      clinicId,
+      clinicId,
+      clinicId,
+    ),
+  ]);
+  const pub: PublicQueue = {
+    name: clinic.name,
+    displayName: clinic.publicDisplayName,
+    department: clinic.department,
+    tokenPrefix: clinic.tokenPrefix,
+    averageConsultationMinutes: clinic.averageConsultationMinutes,
+    publicDisplayShowNext: clinic.publicDisplayShowNext,
+    queueDate: day,
+    status: clinic.active === false ? "unavailable" : (q?.status ?? "unavailable"),
+    currentToken: serving?.token_code ?? null,
+    nextTokens: clinic.publicDisplayShowNext ? waiting.slice(0, 3).map((t) => t.token_code) : [],
+    waitingTokens: waiting.map((t) => ({
+      tokenCode: t.token_code,
+      queueOrder: Number(t.queue_order),
+    })),
+    updatedAt: updatedRow?.stamp ?? new Date().toISOString(),
+  };
+  const history = historyRows.map(tokenValue);
+  const mine = last ? tokenValue(last) : null;
   const ahead =
     mine?.status === "waiting"
       ? Math.max(
@@ -233,7 +274,7 @@ export async function patientState(db: Database, uid: string, clinicId = "norths
         )
       : 0;
   return {
-    clinic: await clinicValue(db, clinicId),
+    clinic,
     public: pub,
     mine,
     queue: [],

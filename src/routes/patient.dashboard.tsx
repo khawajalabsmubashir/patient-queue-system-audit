@@ -155,7 +155,7 @@ function UnifiedTokenQueueCard() {
     const refresh = () => {
       if (document.visibilityState === "visible") appts.reload();
     };
-    const timer = setInterval(refresh, 30000);
+    const timer = setInterval(refresh, 60000);
     window.addEventListener("queuecare:updated", refresh);
     return () => {
       clearInterval(timer);

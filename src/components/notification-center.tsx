@@ -133,13 +133,22 @@ export function NotificationCenter() {
     if (!profile) return;
     void refresh();
     const reload = () => void refresh();
+    const pollIfVisible = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      void refresh();
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") void refresh();
+    };
     window.addEventListener("queuecare:refresh", reload);
     window.addEventListener("queuecare:updated", reload);
-    const timer = setInterval(reload, 20000);
+    document.addEventListener("visibilitychange", onVisibility);
+    const timer = setInterval(pollIfVisible, 30000);
     return () => {
       clearInterval(timer);
       window.removeEventListener("queuecare:refresh", reload);
       window.removeEventListener("queuecare:updated", reload);
+      document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [profile?.id]);
 
