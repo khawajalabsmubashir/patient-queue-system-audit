@@ -1,24 +1,38 @@
-import { useEffect, useState } from "react";
-import { useClinicalData } from "@/components/clinical";
-import { Btn, LiveDot } from "@/components/qc";
+import { useEffect, useId, useState } from "react";
+import { createFileRoute } from "@tanstack/react-router";
+import { Calendar, Check, ChevronRight, Download, Plus } from "lucide-react";
+import { api } from "@/api/client";
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+  AttachmentFields,
+  uploadAppointmentFiles,
+  type SelectedAttachment,
+} from "@/components/appointment-files";
+import { AppointmentSlotPicker } from "@/components/appointment-slot-picker";
+import { AppointmentStatusBadge, TokenActions } from "@/components/appointment-tokens";
+import { ClinicalLoading, useClinicalData } from "@/components/clinical";
+import { SelectField } from "@/components/form-controls";
+import { Btn, Field } from "@/components/qc";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import {
   formatDateOnly,
-  formatLongGreetingDate,
+  formatDateTime,
+  formatTime12h,
   formatWeekdayName,
   isUpcomingActiveAppointment,
   sortPatientAppointments,
 } from "@/domain/date-format";
-import { useQueue } from "@/lib/queue-store";
+import {
+  MAX_FULL_NAME_LENGTH,
+  MIN_FULL_NAME_LENGTH,
+  validatePersonName,
+} from "@/domain/input-validation";
+import { ageOnDate, validBirthDate } from "@/domain/patient-demographics";
+import { usePatientToday } from "@/hooks/use-patient-today";
 import { useAuth } from "@/providers/auth-provider";
 import { useClinicContext } from "@/providers/clinic-provider";
-import type { PatientVisit } from "@/types/clinical";
+import { friendlyError } from "@/services/errors";
+import type { PatientProfile, PatientVisit } from "@/types/clinical";
+import type { AppointmentContext } from "@/types/clinical-workflow";
 import type { Appointment } from "@/types/local";
 
 interface DashboardFollowUp {
@@ -29,697 +43,1118 @@ interface DashboardFollowUp {
   instructions: string;
   status: string;
 }
-import { clinicDayKey } from "@/utils/clinic-date";
-import { createFileRoute, Link } from "@tanstack/react-router";
-import {
-  Calendar,
-  CalendarCheck2,
-  Check,
-  ChevronDown,
-  Clock,
-  Download,
-  FileText,
-  Loader2,
-  Ticket,
-  Users,
-} from "lucide-react";
+
+type PortalAppointmentItem =
+  | { kind: "appointment"; id: string; scheduledAt: string; status: string; appointment: Appointment }
+  | { kind: "visit"; id: string; scheduledAt: string; status: "completed"; visit: PatientVisit };
 
 export const Route = createFileRoute("/patient/dashboard")({ component: Dashboard });
 
-export function QueueHero() {
-  const { clinic, serving, mine, ahead, avgMin } = useQueue();
-  if (!mine) return null;
-  const isServing = mine.status === "serving";
-  const eta = Math.max(ahead * avgMin, avgMin);
-  const progress = isServing ? 100 : Math.max(12, Math.min(92, 100 - ahead * 12));
-  return (
-    <section aria-label="Your queue status" className="surface token-in overflow-hidden">
-      <div className="grid md:grid-cols-[1.15fr_0.85fr]">
-        <div className="flex flex-col justify-between border-b border-border p-7 md:border-b-0 md:border-r md:p-9">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs font-medium text-muted-foreground">{clinic.name}</span>
-            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-primary">
-              <LiveDot />
-              {isServing ? "Your turn now" : "Live in queue"}
-            </span>
-          </div>
-          <div className="my-7">
-            <div className="text-xs text-muted-foreground">Your token</div>
-            <div className="tabular mt-2 text-6xl font-semibold tracking-tight md:text-[72px] md:leading-none">
-              {mine.token}
-            </div>
-          </div>
-          <p className="text-[15px] text-muted-foreground">
-            {isServing
-              ? "It's your turn — please proceed to the consultation area."
-              : ahead === 0
-                ? "You're next. Please be near the consultation area."
-                : `${clinic.department} · ${clinic.doctor}`}
-          </p>
-          <div className="mt-8">
-            <div className="h-1.5 overflow-hidden rounded-full bg-muted">
-              <div
-                className="h-full rounded-full bg-primary transition-all duration-700"
-                style={{ width: `${progress}%` }}
-              />
-            </div>
-            <div className="mt-2 flex justify-between text-xs text-muted-foreground">
-              <span>Joined {mine.joinedAt}</span>
-              <span>Your turn</span>
-            </div>
-          </div>
-        </div>
-        <dl className="grid grid-cols-1 divide-y divide-border sm:grid-cols-2 sm:divide-y-0 md:grid-cols-1 md:divide-y">
-          {[
-            {
-              icon: Ticket,
-              label: "Now serving",
-              value: serving?.token ?? "—",
-              hint: serving ? "Please proceed" : "Paused",
-            },
-            {
-              icon: Users,
-              label: "Ahead of you",
-              value: isServing ? "0" : String(ahead),
-              hint: ahead === 1 ? "patient" : "patients",
-            },
-            {
-              icon: Clock,
-              label: "Estimated wait",
-              value: isServing ? "Now" : `~${eta} min`,
-              hint: `≈ ${avgMin} min per patient`,
-            },
-          ].map((s, i) => (
-            <div
-              key={s.label}
-              className={`flex items-center gap-4 p-5 sm:p-6 md:px-8 ${
-                i === 2
-                  ? "sm:col-span-2 sm:border-t sm:border-border md:col-span-1 md:border-t-0"
-                  : ""
-              } ${i === 0 ? "sm:border-r sm:border-border md:border-r-0" : ""}`}
-            >
-              <div className="grid size-10 shrink-0 place-items-center rounded-full bg-muted text-muted-foreground">
-                <s.icon className="size-[18px]" />
-              </div>
-              <div>
-                <dt className="text-xs text-muted-foreground">{s.label}</dt>
-                <dd className="tabular mt-0.5 text-2xl font-semibold tracking-tight">
-                  {s.value}{" "}
-                  <span className="text-xs font-normal text-muted-foreground">{s.hint}</span>
-                </dd>
-              </div>
-            </div>
-          ))}
-        </dl>
-      </div>
-    </section>
-  );
-}
-
-function stepToken(code: string, delta: number) {
-  const match = code.match(/^(.*?)(\d+)$/);
-  if (!match) return delta < 0 ? "A-003" : "A-005";
-  const prefix = match[1]!;
-  const num = match[2]!;
-  const next = Math.max(1, Number.parseInt(num, 10) + delta);
-  return prefix + String(next).padStart(num.length, "0");
-}
-
-function UnifiedTokenQueueCard() {
-  const { clinic, serving, waiting, mine, ahead, avgMin, open } = useQueue();
+export function Dashboard() {
+  const clinicSelectId = useId();
+  const today = usePatientToday();
+  const { profile } = useAuth();
   const { clinics, selected } = useClinicContext();
-  const appts = useClinicalData<Appointment[]>("/patient/appointments");
-  const [simStage, setSimStage] = useState<null | 0 | 1 | 2>(null);
 
+  const patient = useClinicalData<PatientProfile>("/patient/profile");
+  const appts = useClinicalData<Appointment[]>("/patient/appointments");
+  const visitsRemote = useClinicalData<PatientVisit[]>("/patient/visits");
+  const summary = useClinicalData<{ followups: DashboardFollowUp[] }>("/patient/summary");
+
+  const activeClinics = clinics.filter((c) => c.active !== false);
+  const fullNameGreeting = profile?.fullName?.trim() || patient.data?.fullName?.trim() || "Patient";
+
+  const [booking, setBooking] = useState(
+    () =>
+      typeof window !== "undefined" &&
+      new URLSearchParams(window.location.search).get("book") === "1",
+  );
+  const [clinicId, setClinicId] = useState(selected === "all" ? "" : selected);
+  const [fullName, setFullName] = useState("");
+  const [dob, setDob] = useState("");
+  const [ageValue, setAgeValue] = useState("");
+  const [notes, setNotes] = useState("");
+  const [files, setFiles] = useState<SelectedAttachment[]>([]);
+  const [uploading, setUploading] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const [refresh, setRefresh] = useState(0);
+  const [statusMessage, setStatusMessage] = useState("");
+
+  const [filterMode, setFilterMode] = useState<"all" | "scheduled" | "completed">("all");
+  const [showAll, setShowAll] = useState(false);
+
+  const [confirmed, setConfirmed] = useState<{
+    id: string;
+    clinicName: string;
+    token: { id: string; tokenCode: string; status: string };
+    scheduledAt: string;
+  } | null>(null);
+
+  // Appointment Details Modal state
+  const [detailAppointment, setDetailAppointment] = useState<Appointment | null>(null);
+  const [detailContext, setDetailContext] = useState<AppointmentContext | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState("");
+  const [detailAttempt, setDetailAttempt] = useState(0);
+  const [confirmCancel, setConfirmCancel] = useState(false);
+  const [cancelBusy, setCancelBusy] = useState(false);
+  const [downloadError, setDownloadError] = useState("");
+
+  // Standalone Visit Prescription Modal state (for walk-in visits without an appointment row)
+  const [detailVisit, setDetailVisit] = useState<PatientVisit | null>(null);
+
+  const effectiveClinicId =
+    clinicId && activeClinics.some((c) => c.id === clinicId)
+      ? clinicId
+      : selected !== "all" && activeClinics.some((c) => c.id === selected)
+        ? selected
+        : (activeClinics[0]?.id ?? "");
+
+  const progress = (key: string, state: string, fileErr = "") =>
+    setFiles((previous) =>
+      previous.map((f) => (f.key === key ? { ...f, state, error: fileErr } : f)),
+    );
+
+  // Refresh appointment list on visibility/update events
   useEffect(() => {
-    const refresh = () => {
-      if (document.visibilityState === "visible") appts.reload();
+    const reload = () => {
+      if (document.visibilityState === "visible") {
+        appts.reload();
+        visitsRemote.reload();
+      }
     };
-    const timer = setInterval(refresh, 60000);
-    window.addEventListener("queuecare:updated", refresh);
+    const timer = setInterval(reload, 60000);
+    window.addEventListener("queuecare:updated", reload);
     return () => {
       clearInterval(timer);
-      window.removeEventListener("queuecare:updated", refresh);
+      window.removeEventListener("queuecare:updated", reload);
     };
-  }, [appts.reload]);
+  }, [appts.reload, visitsRemote.reload]);
 
-  const today = clinicDayKey();
-  const hasClinicFilter = Boolean(selected && selected !== "all");
-  const selectedClinic = hasClinicFilter
-    ? clinics.find((c) => c.id === selected)
-    : clinics[0];
-  const scopedAppointments = sortPatientAppointments(
-    (appts.data ?? []).filter((a) => !hasClinicFilter || a.clinicId === selected),
-    today,
-  );
-  const nextAppointment = scopedAppointments.find(
-    (a) => a.token && isUpcomingActiveAppointment(a, today),
-  );
+  // Auto-scroll to #your-appointments when requested via URL hash
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (window.location.hash === "#your-appointments") {
+      requestAnimationFrame(() => {
+        document
+          .getElementById("your-appointments")
+          ?.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
+    }
+  }, []);
 
-  const queueMatchesClinic =
-    !hasClinicFilter ||
-    !selectedClinic ||
-    !clinic.name ||
-    clinic.name.toLowerCase() === selectedClinic.name.toLowerCase();
-  const activeMine = queueMatchesClinic ? mine : null;
-  const realToken = activeMine?.token ?? nextAppointment?.token?.tokenCode ?? "";
-  const isSimulating = simStage !== null;
-  const activeToken = realToken || (isSimulating ? "A-004" : "");
-  const headerClinic =
-    nextAppointment?.clinicName || selectedClinic?.name || clinic.name || "Neuro Spine Care Center";
-  const headerDate = nextAppointment
-    ? `${formatWeekdayName(nextAppointment.scheduledAt) ? `${formatWeekdayName(nextAppointment.scheduledAt)}, ` : ""}${formatDateOnly(nextAppointment.scheduledAt.slice(0, 10))}`
-    : formatLongGreetingDate(new Date());
-
-  const cycleSimulation = () => {
-    setSimStage((prev) => {
-      if (prev === null) return 1;
-      if (prev === 1) return 2;
-      if (prev === 2) return 0;
-      return null;
+  // Hydrate patient fields whenever booking modal opens or patient profile finishes loading
+  useEffect(() => {
+    if (!booking || !patient.data) return;
+    setFullName((prev) => prev || patient.data!.fullName || "");
+    const initialDob = patient.data.dateOfBirth ?? "";
+    setDob((prev) => {
+      if (prev) return prev;
+      const calc = ageOnDate(initialDob, today);
+      if (calc !== null) setAgeValue((a) => a || String(calc));
+      return initialDob;
     });
+  }, [booking, patient.data, today]);
+
+  // Load full context when Appointment Details Modal opens
+  useEffect(() => {
+    if (!detailAppointment) {
+      setDetailContext(null);
+      setDetailError("");
+      setDetailLoading(false);
+      setConfirmCancel(false);
+      setDownloadError("");
+      return;
+    }
+    let cancelled = false;
+    setDetailLoading(true);
+    setDetailError("");
+    void api<AppointmentContext>(
+      `/appointments/${encodeURIComponent(detailAppointment.id)}/context`,
+    )
+      .then((ctx) => {
+        if (!cancelled) setDetailContext(ctx);
+      })
+      .catch((e) => {
+        if (!cancelled) setDetailError(friendlyError(e));
+      })
+      .finally(() => {
+        if (!cancelled) setDetailLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [detailAppointment, detailAttempt]);
+
+  const openBookingModal = () => {
+    const p = patient.data;
+    const initialDob = p?.dateOfBirth ?? "";
+    const calcAge = ageOnDate(initialDob, today);
+    setFullName(p?.fullName ?? profile?.fullName ?? "");
+    setDob(initialDob);
+    setAgeValue(calcAge !== null ? String(calcAge) : "");
+    setClinicId(effectiveClinicId);
+    setNotes("");
+    setFiles([]);
+    setError("");
+    setConfirmDiscard(false);
+    setConfirmed(null);
+    setStatusMessage("");
+    setBooking(true);
   };
 
-  // Derive display values from simulation when active, otherwise real live queue state
-  let mode: "idle" | "waiting" | "serving" | "done" | "none" = "none";
-  let nowServingVal = "--";
-  let aheadVal = "--";
-  let estWaitVal = "--";
-  let headline = "No active appointment token";
-  let progressPct = 15;
-  let queueRows: { token: string; tag: string; isYou?: boolean; isNow?: boolean }[] = [];
+  const resetAndCloseBooking = () => {
+    setConfirmDiscard(false);
+    setNotes("");
+    setFiles([]);
+    setError("");
+    setFullName("");
+    setDob("");
+    setAgeValue("");
+    setBooking(false);
+  };
 
-  if (isSimulating) {
-    const prevTok = stepToken(activeToken, -1);
-    const nextTok = stepToken(activeToken, 1);
-    if (simStage === 0) {
-      mode = "idle";
-      headline = "Queue not started yet";
-      progressPct = 15;
-      queueRows = [{ token: activeToken, tag: "Waiting for queue to open", isYou: true }];
-    } else if (simStage === 1) {
-      mode = "waiting";
-      nowServingVal = prevTok;
-      aheadVal = "1";
-      estWaitVal = `~${avgMin || 5} min`;
-      headline = "Your turn is coming soon...";
-      progressPct = 70;
-      queueRows = [
-        { token: prevTok, tag: "Now Serving" },
-        { token: `${activeToken} (You)`, tag: `~${avgMin || 5} min`, isYou: true },
-        { token: nextTok, tag: `~${(avgMin || 5) * 2} min` },
-      ];
-    } else {
-      mode = "serving";
-      nowServingVal = activeToken;
-      aheadVal = "0";
-      estWaitVal = "Now";
-      headline = "Your turn now — please proceed";
-      progressPct = 100;
-      queueRows = [
-        { token: `${activeToken} (You)`, tag: "NOW", isYou: true, isNow: true },
-        { token: nextTok, tag: `~${avgMin || 5} min` },
-      ];
-    }
-  } else if (activeMine) {
-    if (activeMine.status === "done") {
-      mode = "done";
-      nowServingVal = serving?.token ?? "--";
-      aheadVal = "0";
-      estWaitVal = "Done";
-      headline = "Visit completed.";
-      progressPct = 100;
-      queueRows = [{ token: `${activeMine.token} (You)`, tag: "Completed", isYou: true }];
-    } else if (activeMine.status === "serving") {
-      mode = "serving";
-      nowServingVal = serving?.token ?? activeMine.token;
-      aheadVal = "0";
-      estWaitVal = "Now";
-      headline = "Your turn now — please proceed";
-      progressPct = 100;
-      queueRows = [
-        { token: `${activeMine.token} (You)`, tag: "NOW", isYou: true, isNow: true },
-        ...waiting.slice(0, 2).map((w, idx) => ({
-          token: w.token,
-          tag: `~${(idx + 1) * avgMin} min`,
-        })),
-      ];
-    } else {
-      mode = "waiting";
-      const eta = Math.max(ahead * avgMin, avgMin);
-      nowServingVal = serving?.token ?? "--";
-      aheadVal = String(ahead);
-      estWaitVal = ahead === 0 ? "Next" : `~${eta} min`;
-      headline =
-        ahead === 0
-          ? "You're next — please proceed near the room"
-          : ahead === 1
-            ? "Your turn is coming soon..."
-            : `${ahead} patients ahead in queue`;
-      progressPct = Math.max(25, Math.min(90, 100 - ahead * 15));
-      if (serving) queueRows.push({ token: serving.token, tag: "Now Serving" });
-      queueRows.push({
-        token: `${activeMine.token} (You)`,
-        tag: ahead === 0 ? "Next" : `~${eta} min`,
-        isYou: true,
-      });
-      const myIdx = waiting.findIndex((w) => w.token === activeMine.token);
-      if (myIdx >= 0 && waiting[myIdx + 1]) {
-        queueRows.push({
-          token: waiting[myIdx + 1]!.token,
-          tag: `~${(ahead + 1) * avgMin} min`,
-        });
-      }
-    }
-  } else if (nextAppointment && realToken) {
-    mode = "idle";
-    nowServingVal = serving?.token ?? "--";
-    headline = open ? "Queue open — check in on arrival" : "Queue not started yet";
-    progressPct = 15;
-    queueRows = [
-      ...(serving ? [{ token: serving.token, tag: "Now Serving" }] : []),
-      {
-        token: realToken,
-        tag: open ? (nextAppointment.scheduledAt.startsWith(today) ? "Scheduled today" : formatDateOnly(nextAppointment.scheduledAt.slice(0, 10))) : "Waiting for queue to open",
-        isYou: true,
-      },
-    ];
-  } else {
-    mode = "none";
-    nowServingVal = serving?.token ?? "--";
-    headline = open ? "Clinic queue is open" : "Queue not started yet";
-    progressPct = 10;
-    queueRows = [
-      ...(serving ? [{ token: serving.token, tag: "Now Serving" }] : []),
-      ...waiting.slice(0, 2).map((w, idx) => ({
-        token: w.token,
-        tag: `~${(idx + 1) * avgMin} min`,
-      })),
-    ];
-  }
-
-  const boxTone =
-    mode === "serving"
-      ? "bg-primary-soft border-primary"
-      : mode === "waiting"
-        ? "bg-primary-soft/60 border-primary/30"
-        : mode === "done"
-          ? "bg-success-soft/70 border-success/30"
-          : "bg-muted/50 border-border";
-
-  return (
-    <section
-      aria-label="Live queue status"
-      className="surface overflow-hidden"
-    >
-      {/* Card Top Header: Day, Date & Clinic Name + animation-only non-clickable Live queue indicator */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-card px-5 py-4 sm:px-7">
-        <h2 className="text-base font-bold text-foreground sm:text-lg">
-          {headerDate} &bull; {headerClinic}
-        </h2>
-        <span className="pointer-events-none inline-flex shrink-0 select-none items-center gap-1.5 rounded-lg border border-primary/25 bg-primary-soft px-3 py-1.5 text-xs font-semibold text-primary">
-          <LiveDot />
-          <span>Live queue</span>
-        </span>
-      </div>
-
-      {/* Unified 2-Column Content */}
-      <div className="grid grid-cols-1 divide-y divide-border lg:grid-cols-12 lg:divide-x lg:divide-y-0">
-        {/* Left Panel: Your Token & Minimal Tracking Bar (NO Give up token on Home) */}
-        <div className="flex flex-col justify-between bg-card p-5 sm:p-7 lg:col-span-6">
-          <div>
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground sm:text-sm">
-                Your Token
-              </span>
-              {isSimulating && (
-                <button
-                  type="button"
-                  onClick={() => setSimStage(null)}
-                  className="text-xs font-medium text-muted-foreground hover:text-foreground hover:underline"
-                >
-                  Simulation preview · Reset
-                </button>
-              )}
-            </div>
-
-            <div className="my-4 min-h-[96px] sm:my-5">
-              <div className="tabular text-5xl font-extrabold tracking-tight text-foreground sm:text-6xl">
-                {activeToken || "—"}
-              </div>
-              {!activeToken && !isSimulating && (
-                <p className="mt-2 text-xs text-muted-foreground">
-                  {appts.data === null
-                    ? "Checking your active clinic token…"
-                    : "No upcoming appointment token yet. Book an appointment or click Simulate Queue to preview."}
-                </p>
-              )}
-            </div>
-          </div>
-
-          <div className={`rounded-2xl border p-4 transition-colors sm:p-5 ${boxTone}`}>
-            <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <span className="shrink-0 text-primary">
-                  {mode === "serving" || mode === "done" ? (
-                    <Check className="size-4" aria-hidden="true" />
-                  ) : mode === "waiting" ? (
-                    <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-                  ) : (
-                    <Clock className="size-4 text-muted-foreground" aria-hidden="true" />
-                  )}
-                </span>
-                <span
-                  className={`text-sm font-semibold ${
-                    mode === "serving" || mode === "waiting" ? "text-primary" : "text-foreground"
-                  }`}
-                >
-                  {headline}
-                </span>
-              </div>
-
-              <button
-                type="button"
-                onClick={cycleSimulation}
-                className="cursor-pointer text-xs font-semibold text-primary hover:underline"
-              >
-                {simStage === 2 ? "Reset Live View" : "Simulate Queue →"}
-              </button>
-            </div>
-
-            <div className="h-2.5 w-full overflow-hidden rounded-full border border-border bg-card">
-              <div
-                className={`h-full rounded-full transition-all duration-500 ${
-                  mode === "serving" || mode === "waiting"
-                    ? "bg-primary"
-                    : mode === "done"
-                      ? "bg-success"
-                      : "bg-muted-foreground/30"
-                }`}
-                style={{ width: `${progressPct}%` }}
-              />
-            </div>
-          </div>
-        </div>
-
-        {/* Right Panel: Simple Queue Stats & Queue Line */}
-        <div className="flex flex-col justify-between bg-card p-5 sm:p-7 lg:col-span-6">
-          <dl className="mb-5 grid grid-cols-3 gap-2.5 sm:gap-3">
-            <div className="rounded-xl border border-border bg-muted/40 p-3 text-center sm:p-3.5">
-              <dt className="text-xs font-medium text-muted-foreground">Now Serving</dt>
-              <dd
-                className={`tabular mt-1 text-lg font-extrabold sm:text-xl ${
-                  nowServingVal !== "--" ? "text-primary" : "text-muted-foreground"
-                }`}
-              >
-                {nowServingVal}
-              </dd>
-            </div>
-            <div className="rounded-xl border border-border bg-muted/40 p-3 text-center sm:p-3.5">
-              <dt className="text-xs font-medium text-muted-foreground">Ahead</dt>
-              <dd
-                className={`tabular mt-1 text-lg font-extrabold sm:text-xl ${
-                  aheadVal !== "--" ? "text-foreground" : "text-muted-foreground"
-                }`}
-              >
-                {aheadVal}
-              </dd>
-            </div>
-            <div className="rounded-xl border border-border bg-muted/40 p-3 text-center sm:p-3.5">
-              <dt className="text-xs font-medium text-muted-foreground">Est. Wait</dt>
-              <dd
-                className={`tabular mt-1 text-base font-bold sm:text-lg ${
-                  estWaitVal === "Now"
-                    ? "text-primary font-extrabold"
-                    : estWaitVal !== "--"
-                      ? "text-foreground"
-                      : "text-muted-foreground"
-                }`}
-              >
-                {estWaitVal}
-              </dd>
-            </div>
-          </dl>
-
-          <div>
-            <h3 className="mb-2.5 text-sm font-bold text-foreground">Queue</h3>
-            <div className="min-h-[124px] space-y-2">
-              {queueRows.length > 0 ? (
-                queueRows.map((row, index) => (
-                  <div
-                    key={`${row.token}-${index}`}
-                    className={`flex items-center justify-between rounded-xl border px-3.5 py-2.5 text-sm ${
-                      row.isNow
-                        ? "border-primary bg-primary-soft"
-                        : row.isYou
-                          ? "border-primary/30 bg-primary-soft/60"
-                          : "border-border bg-muted/35"
-                    }`}
-                  >
-                    <span
-                      className={`tabular font-semibold ${
-                        row.isNow
-                          ? "font-extrabold text-primary"
-                          : row.isYou
-                            ? "font-bold text-primary"
-                            : "text-foreground"
-                      }`}
-                    >
-                      {row.token}
-                    </span>
-                    <span
-                      className={`tabular text-xs font-semibold ${
-                        row.isNow
-                          ? "font-extrabold text-primary"
-                          : row.isYou
-                            ? "text-primary"
-                            : "text-muted-foreground"
-                      }`}
-                    >
-                      {row.tag}
-                    </span>
-                  </div>
-                ))
-              ) : (
-                <div className="rounded-xl border border-border bg-muted/35 px-3.5 py-2.5 text-xs text-muted-foreground">
-                  No tokens waiting in queue right now.
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
+  const hasUnsavedBooking = Boolean(
+    notes.trim() ||
+      files.length > 0 ||
+      (patient.data &&
+        ((fullName.trim() && fullName.trim() !== patient.data.fullName.trim()) ||
+          (dob && dob !== (patient.data.dateOfBirth ?? "")))),
   );
-}
 
-function FollowUpSmallMessage() {
-  const { selected } = useClinicContext();
-  const activeClinicId = selected && selected !== "all" ? selected : "";
-  const summary = useClinicalData<{
-    followups: DashboardFollowUp[];
-  }>("/patient/summary");
+  const sortedAppointments = sortPatientAppointments(appts.data ?? [], today);
+  const nextAppointment = sortedAppointments.find((a) =>
+    isUpcomingActiveAppointment(a, today),
+  );
 
-  const scopedFollowups = [...(summary.data?.followups ?? [])]
-    .filter((f) => !activeClinicId || !f.clinic_id || f.clinic_id === activeClinicId)
-    .sort((a, b) => String(a.follow_up_date).localeCompare(String(b.follow_up_date)));
-  const latestFollowup = scopedFollowups[0];
+  // Merge standalone walk-in visits that do not overlap a completed appointment on the same clinic+day
+  const appointmentItems: PortalAppointmentItem[] = sortedAppointments.map((a) => ({
+    kind: "appointment",
+    id: a.id,
+    scheduledAt: a.scheduledAt,
+    status: a.status,
+    appointment: a,
+  }));
+  const standaloneVisits: PortalAppointmentItem[] = (visitsRemote.data ?? [])
+    .filter((v) => {
+      const visitDay = v.visitAt.slice(0, 10);
+      return !sortedAppointments.some(
+        (a) =>
+          a.status === "completed" &&
+          a.clinicId === v.clinicId &&
+          a.scheduledAt.slice(0, 10) === visitDay,
+      );
+    })
+    .map((v) => ({
+      kind: "visit",
+      id: "visit-" + v.id,
+      scheduledAt: v.visitAt,
+      status: "completed",
+      visit: v,
+    }));
 
-  const statusLabel = latestFollowup
+  const allItems: PortalAppointmentItem[] = [...appointmentItems, ...standaloneVisits];
+
+  const filteredItems = allItems.filter((item) => {
+    if (filterMode === "scheduled") {
+      return (
+        item.kind === "appointment" &&
+        isUpcomingActiveAppointment(item.appointment, today)
+      );
+    }
+    if (filterMode === "completed") {
+      return item.status === "completed";
+    }
+    return true;
+  });
+
+  const displayedItems = showAll ? filteredItems : filteredItems.slice(0, 2);
+
+  // Latest follow-up guidance across clinics
+  const followups = [...(summary.data?.followups ?? [])].sort((a, b) =>
+    String(a.follow_up_date).localeCompare(String(b.follow_up_date)),
+  );
+  const latestFollowup = followups[0];
+  const followupStatusLabel = latestFollowup
     ? latestFollowup.status === "pending"
       ? "Pending"
       : latestFollowup.status.replaceAll("_", " ").replace(/^\w/, (ch: string) => ch.toUpperCase())
     : "";
 
-  return (
-    <section
-      aria-label="Follow-up message"
-      className="flex min-h-[54px] flex-col justify-between gap-2.5 rounded-2xl border border-border bg-card px-5 py-3.5 sm:flex-row sm:items-center sm:px-6"
-    >
-      <div className="flex min-w-0 items-start gap-3 sm:items-center">
-        <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-primary-soft text-primary">
-          <CalendarCheck2 className="size-4" aria-hidden="true" />
-        </span>
-        <div className="min-w-0 text-sm">
-          <span className="font-semibold text-foreground">Follow-up: </span>
-          {latestFollowup ? (
-            <span className="text-muted-foreground">
-              <span className="tabular font-medium text-foreground">
-                {formatDateOnly(String(latestFollowup.follow_up_date).slice(0, 10))}
-              </span>
-              {latestFollowup.clinic_name ? ` · ${latestFollowup.clinic_name}` : ""}
-              {latestFollowup.instructions
-                ? ` — ${latestFollowup.instructions}`
-                : " — Follow-up visit recommended."}
-            </span>
-          ) : !summary.data && !summary.error ? (
-            <span className="text-muted-foreground">
-              Checking follow-up guidance…
-            </span>
-          ) : (
-            <span className="text-muted-foreground">
-              No follow-up visit is scheduled yet. Doctor follow-up guidance appears here after a
-              completed visit.
-            </span>
-          )}
-        </div>
-      </div>
-      {latestFollowup && (
-        <span className="inline-flex w-fit shrink-0 items-center rounded-full border border-warning/30 bg-warning-soft px-2.5 py-0.5 text-xs font-semibold text-warning">
-          {statusLabel}
-        </span>
-      )}
-    </section>
-  );
-}
+  const detailStatus = detailContext?.status ?? detailAppointment?.status ?? "scheduled";
+  const detailClinicName = detailContext?.clinicName ?? detailAppointment?.clinicName ?? "";
+  const detailClinicId = detailContext?.clinicId ?? detailAppointment?.clinicId ?? "";
+  const detailDepartment =
+    detailContext?.department ||
+    clinics.find((c) => c.id === detailClinicId)?.department ||
+    "Outpatient";
+  const detailTokenCode =
+    detailContext?.token?.tokenCode ?? detailAppointment?.token?.tokenCode ?? "";
+  const detailTokenStatus = detailContext?.token?.status ?? detailAppointment?.token?.status ?? "";
+  const detailPatientName =
+    detailContext?.patientName ||
+    detailAppointment?.patientName ||
+    patient.data?.fullName ||
+    "Patient";
+  const detailDob = detailContext?.dateOfBirth ?? patient.data?.dateOfBirth ?? null;
+  const detailAge = ageOnDate(detailDob, today);
+  const detailScheduledAt = detailContext?.scheduledAt ?? detailAppointment?.scheduledAt ?? "";
+  const detailNotes =
+    detailContext?.patientNotes || detailContext?.reason || detailAppointment?.reason || "";
+  const canCancelDetail =
+    Boolean(detailAppointment) &&
+    !["cancelled", "completed", "no_show"].includes(detailStatus) &&
+    !["serving", "completed"].includes(detailTokenStatus);
 
-function HistoryMyVisitsCard() {
-  const { selected } = useClinicContext();
-  const activeClinicId = selected && selected !== "all" ? selected : "";
-  const visitsRemote = useClinicalData<PatientVisit[]>("/patient/visits");
-  const [selectedVisitId, setSelectedVisitId] = useState<string>("");
-
-  const scopedVisits = (visitsRemote.data ?? []).filter(
-    (v) => !activeClinicId || v.clinicId === activeClinicId,
-  );
-  const selectedVisit =
-    scopedVisits.find((v) => v.id === selectedVisitId) ?? scopedVisits[0] ?? null;
+  const handleCancelDetailAppointment = async () => {
+    if (!detailAppointment) return;
+    setCancelBusy(true);
+    setDetailError("");
+    try {
+      await api(`/patient/appointments/${encodeURIComponent(detailAppointment.id)}/cancel`, {
+        method: "POST",
+        body: {},
+      });
+      setDetailAppointment(null);
+      setConfirmCancel(false);
+      setStatusMessage("Appointment cancelled.");
+      appts.reload();
+      window.dispatchEvent(new Event("queuecare:refresh"));
+      window.dispatchEvent(new Event("queuecare:updated"));
+    } catch (e) {
+      setDetailError(friendlyError(e));
+    } finally {
+      setCancelBusy(false);
+    }
+  };
 
   return (
-    <section aria-label="History and my visits" className="surface p-5 sm:p-7">
-      <div className="flex min-h-[56px] flex-col gap-4 border-b border-border pb-5 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h2 className="text-lg font-bold text-foreground sm:text-xl">
-            History &amp; My Visits
-          </h2>
-          <p className="mt-0.5 text-sm text-muted-foreground">
-            Select any past visit date to view and download your prescription PDF.
-          </p>
-        </div>
-
-        {scopedVisits.length > 0 && selectedVisit && (
-          <DropdownMenu modal={false}>
-            <DropdownMenuTrigger asChild>
-              <button
-                type="button"
-                aria-label="Select past visit"
-                className="flex w-full items-center justify-between gap-3 rounded-xl border border-border bg-muted/40 px-4 py-2.5 text-left text-sm font-semibold text-foreground transition hover:bg-muted sm:w-auto sm:text-base"
-              >
-                <span className="flex items-center gap-2">
-                  <Calendar className="size-4 shrink-0 text-primary" aria-hidden="true" />
-                  <span>My Visits: {formatDateOnly(selectedVisit.visitAt)}</span>
-                </span>
-                <ChevronDown className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-              </button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-72 rounded-xl p-1.5">
-              <DropdownMenuLabel className="px-2.5 py-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                Select a Past Visit Date
-              </DropdownMenuLabel>
-              {scopedVisits.map((visit) => {
-                const isSelected = visit.id === selectedVisit.id;
-                return (
-                  <DropdownMenuItem
-                    key={visit.id}
-                    onSelect={() => setSelectedVisitId(visit.id)}
-                    className={`flex cursor-pointer items-center justify-between rounded-lg px-3 py-2 text-sm ${
-                      isSelected ? "bg-primary-soft font-semibold text-primary" : ""
-                    }`}
-                  >
-                    <div className="min-w-0">
-                      <p className="truncate font-semibold">{formatDateOnly(visit.visitAt)}</p>
-                      <p className="truncate text-xs text-muted-foreground">{visit.clinicName}</p>
-                    </div>
-                    {isSelected && <span className="text-xs font-bold text-primary">Selected</span>}
-                  </DropdownMenuItem>
-                );
-              })}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        )}
-      </div>
-
-      {selectedVisit ? (
-        <div className="mt-5 flex flex-col gap-4 rounded-2xl border border-border bg-muted/40 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-6">
-          <div className="flex items-start gap-3.5">
-            <div className="grid size-12 shrink-0 place-items-center rounded-xl border border-primary/25 bg-primary-soft text-primary">
-              <FileText className="size-6" aria-hidden="true" />
-            </div>
-            <div className="min-w-0">
-              <span className="mb-1 inline-block rounded-md border border-primary/25 bg-primary-soft px-2.5 py-0.5 text-xs font-semibold text-primary">
-                Visit Prescription Ready
-              </span>
-              <h3 className="text-base font-bold text-foreground sm:text-lg">
-                {formatDateOnly(selectedVisit.visitAt)} &mdash; {selectedVisit.clinicName}
-              </h3>
-              <p className="mt-1 text-xs text-muted-foreground">
-                {selectedVisit.prescription.items.length > 0
-                  ? `${selectedVisit.prescription.items.length} prescribed item(s)`
-                  : ""}
-                
-              </p>
-            </div>
-          </div>
-
-          <a
-            download
-            href={"/api/patient/visits/" + encodeURIComponent(selectedVisit.id) + "/prescription-pdf"}
-            className="inline-flex w-full shrink-0 items-center justify-center gap-2 rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-primary-foreground shadow-soft transition hover:bg-primary-hover sm:w-auto"
-          >
-            <Download className="size-4" aria-hidden="true" />
-            <span>Download Your Prescription (PDF)</span>
-          </a>
-        </div>
-      ) : (
-        <div className="mt-5 flex flex-col justify-between gap-3 rounded-2xl border border-border bg-muted/40 p-5 sm:flex-row sm:items-center">
-          <p className="text-sm text-muted-foreground">
-            {visitsRemote.error
-              ? visitsRemote.error
-              : "No past visits yet. Completed clinic visits and prescription PDFs will appear here."}
-          </p>
-          
-        </div>
-      )}
-    </section>
-  );
-}
-
-function Dashboard() {
-  const { profile } = useAuth();
-  const fullName = profile?.fullName?.trim() || "Patient";
-
-  return (
-    <div className="space-y-6">
-      {/* Clean Welcome Greeting + Book Appointment */}
+    <div className="mx-auto max-w-4xl space-y-5">
+      {/* 1. Welcome Greeting + Book Appointment */}
       <section className="surface flex flex-col justify-between gap-4 p-5 sm:flex-row sm:items-center sm:p-6">
         <div className="min-w-0">
           <h1 className="break-words [overflow-wrap:anywhere] text-xl font-bold tracking-tight text-foreground sm:text-2xl">
-            Welcome, {fullName}
+            Welcome, {fullNameGreeting}
           </h1>
           <p className="mt-0.5 text-sm text-muted-foreground">
-            Track your token and download your prescriptions easily.
+            View your booked appointment, visit status, and past prescriptions.
           </p>
         </div>
 
         <div className="shrink-0">
-          <Link
-            to="/patient/appointments"
-            search={{ book: "1" } as never}
-            className="w-full sm:w-auto"
-          >
-            <Btn className="w-full font-bold sm:w-auto">+ Book Appointment</Btn>
-          </Link>
+          <Btn onClick={openBookingModal} className="w-full font-semibold sm:w-auto">
+            <Plus className="size-4" aria-hidden="true" />
+            <span>Book Appointment</span>
+          </Btn>
         </div>
       </section>
 
-      {/* Section 1: Unified Token & Live Queue Card */}
-      <UnifiedTokenQueueCard />
+      {statusMessage && (
+        <div
+          role="status"
+          className="rounded-xl border border-primary/25 bg-primary-soft px-4 py-3 text-sm font-medium text-primary"
+        >
+          {statusMessage}
+        </div>
+      )}
 
-      {/* Small Follow-up Message */}
-      <FollowUpSmallMessage />
+      {/* Confirmation card right after booking (NO "Give up token" button) */}
+      {confirmed && (
+        <section className="surface p-6" role="status">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 className="text-base font-semibold text-foreground">Appointment confirmed</h2>
+              <p className="mt-1 text-sm text-muted-foreground">
+                {confirmed.clinicName} ·{" "}
+                <span className="tabular-nums">{formatDateTime(confirmed.scheduledAt)}</span>
+              </p>
+              <p className="tabular mt-3 text-4xl font-bold text-primary">
+                {confirmed.token.tokenCode}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                setDetailAppointment({
+                  id: confirmed.id,
+                  clinicId: effectiveClinicId,
+                  clinicName: confirmed.clinicName,
+                  patientId: patient.data?.id ?? "",
+                  patientName: patient.data?.fullName ?? "",
+                  scheduledAt: confirmed.scheduledAt,
+                  status: "scheduled",
+                  reason: "",
+                  token: confirmed.token,
+                })
+              }
+              className="text-sm font-semibold text-primary hover:underline"
+            >
+              View details →
+            </button>
+          </div>
+          <TokenActions
+            token={confirmed.token}
+            allowGiveUp={false}
+            onChanged={appts.reload}
+          />
+          {files.length > 0 && (
+            <div className="mt-4 space-y-3">
+              <p role="status" className="text-sm">
+                {files.every((f) => f.state === "Uploaded")
+                  ? "All supporting documents uploaded privately."
+                  : "Your appointment is confirmed. Retry any unfinished supporting documents below; do not book again."}
+              </p>
+              <AttachmentFields files={files} onChange={setFiles} disabled={uploading} />
+              <Btn
+                type="button"
+                disabled={uploading || files.every((f) => f.state === "Uploaded")}
+                onClick={() => {
+                  setUploading(true);
+                  void uploadAppointmentFiles(confirmed.id, files, progress).finally(() =>
+                    setUploading(false),
+                  );
+                }}
+              >
+                Retry unfinished uploads
+              </Btn>
+            </div>
+          )}
+        </section>
+      )}
 
-      {/* Section 2: History & My Visits Card */}
-      <HistoryMyVisitsCard />
+      {/* 2. Booking Status Card */}
+      <section
+        aria-label="Booking status"
+        className="surface flex min-h-[88px] items-start gap-4 px-5 py-4 sm:items-center sm:px-6 sm:py-5"
+      >
+        <span className="grid size-10 shrink-0 place-items-center rounded-xl border border-primary/20 bg-primary-soft text-primary">
+          {nextAppointment ? (
+            <Check className="size-5" aria-hidden="true" />
+          ) : (
+            <Calendar className="size-5" aria-hidden="true" />
+          )}
+        </span>
+        <div className="min-w-0">
+          <p className="text-[11px] font-bold uppercase tracking-[0.08em] text-primary">
+            Booking Status
+          </p>
+          {nextAppointment ? (
+            <>
+              <p className="mt-0.5 text-sm font-bold text-foreground sm:text-base">
+                Your appointment is booked on{" "}
+                {formatWeekdayName(nextAppointment.scheduledAt)},{" "}
+                {formatDateOnly(nextAppointment.scheduledAt)} at {nextAppointment.clinicName}.
+              </p>
+              <p className="tabular-nums mt-0.5 text-xs text-muted-foreground sm:text-sm">
+                Scheduled time: {formatTime12h(nextAppointment.scheduledAt)}
+                {nextAppointment.token ? ` · Token ${nextAppointment.token.tokenCode}` : ""}
+              </p>
+            </>
+          ) : appts.data === null && !appts.error ? (
+            <>
+              <p className="mt-0.5 text-sm font-semibold text-foreground sm:text-base">
+                Checking your booking status…
+              </p>
+              <p className="mt-0.5 text-xs text-muted-foreground sm:text-sm">
+                Loading your upcoming clinic appointments.
+              </p>
+            </>
+          ) : (
+            <>
+              <p className="mt-0.5 text-sm font-semibold text-foreground sm:text-base">
+                No upcoming appointment booked yet.
+              </p>
+              <p className="mt-0.5 text-xs text-muted-foreground sm:text-sm">
+                Click Book Appointment above to schedule your clinic visit.
+              </p>
+            </>
+          )}
+        </div>
+      </section>
+
+      {/* 3. Merged Your Appointments & Past Visits Card */}
+      <section
+        id="your-appointments"
+        aria-label="Your appointments"
+        className="surface scroll-mt-24 overflow-hidden"
+      >
+        <div className="flex flex-col gap-3 border-b border-border px-5 py-5 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+          <div className="min-w-0">
+            <h2 className="text-lg font-bold text-foreground sm:text-xl">Your Appointments</h2>
+            <p className="mt-0.5 text-xs text-muted-foreground sm:text-sm">
+              Tap any appointment or past visit to view details and prescription.
+            </p>
+          </div>
+          <div className="shrink-0 sm:w-56">
+            <SelectField
+              aria-label="Filter appointments"
+              value={filterMode}
+              onChange={(e) => {
+                setFilterMode(e.target.value as "all" | "scheduled" | "completed");
+                setShowAll(false);
+              }}
+              className="h-10 w-full rounded-xl border border-border bg-card px-3 text-sm font-medium text-foreground"
+            >
+              <option value="all">All Appointments ({allItems.length})</option>
+              <option value="scheduled">Upcoming Appointments</option>
+              <option value="completed">Past Visits &amp; History</option>
+            </SelectField>
+          </div>
+        </div>
+
+        {!appts.data ? (
+          <div className="p-6">
+            <ClinicalLoading error={appts.error} retry={appts.reload} />
+          </div>
+        ) : displayedItems.length ? (
+          <>
+            <div className="divide-y divide-border">
+              {displayedItems.map((item) => {
+                if (item.kind === "appointment") {
+                  const a = item.appointment;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setDetailAppointment(a)}
+                      className="flex w-full items-center justify-between gap-4 px-5 py-4 text-left transition-colors hover:bg-muted/40 sm:px-6"
+                    >
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="truncate font-semibold text-foreground">
+                            {a.clinicName}
+                          </span>
+                          <AppointmentStatusBadge status={a.status} />
+                        </div>
+                        <p className="tabular-nums text-xs text-muted-foreground sm:text-sm">
+                          {formatDateOnly(a.scheduledAt)} &bull; {formatTime12h(a.scheduledAt)}
+                          {a.token ? ` · Token ${a.token.tokenCode}` : ""}
+                        </p>
+                      </div>
+                      <span className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-primary sm:text-sm">
+                        <span>View details</span>
+                        <ChevronRight className="size-4" aria-hidden="true" />
+                      </span>
+                    </button>
+                  );
+                }
+
+                const v = item.visit;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setDetailVisit(v)}
+                    className="flex w-full items-center justify-between gap-4 px-5 py-4 text-left transition-colors hover:bg-muted/40 sm:px-6"
+                  >
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="truncate font-semibold text-foreground">
+                          {v.clinicName}
+                        </span>
+                        <AppointmentStatusBadge status="completed" />
+                      </div>
+                      <p className="tabular-nums text-xs text-muted-foreground sm:text-sm">
+                        {formatDateOnly(v.visitAt)} &bull; {formatTime12h(v.visitAt)}
+                      </p>
+                    </div>
+                    <span className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-primary sm:text-sm">
+                      <span>View details</span>
+                      <ChevronRight className="size-4" aria-hidden="true" />
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {filteredItems.length > 2 && (
+              <div className="flex justify-end border-t border-border px-5 py-3.5 sm:px-6">
+                <button
+                  type="button"
+                  onClick={() => setShowAll((prev) => !prev)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-primary/25 bg-primary-soft px-3.5 py-2 text-xs font-semibold text-primary transition hover:bg-primary/15"
+                >
+                  {showAll ? "Show fewer" : `View all (${filteredItems.length}) →`}
+                </button>
+              </div>
+            )}
+          </>
+        ) : (
+          <p className="p-6 text-sm text-muted-foreground">
+            {filterMode === "all"
+              ? "No appointments yet. Click Book Appointment above to schedule your first visit."
+              : "No appointments match this filter."}
+          </p>
+        )}
+      </section>
+
+      {/* 4. Follow-up Banner Card */}
+      <section
+        aria-label="Follow-up message"
+        className="flex min-h-[54px] flex-col justify-between gap-2.5 rounded-2xl border border-border bg-card px-5 py-3.5 sm:flex-row sm:items-center sm:px-6"
+      >
+        <div className="flex min-w-0 items-start gap-3 sm:items-center">
+          <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-primary-soft text-primary">
+            <Calendar className="size-4" aria-hidden="true" />
+          </span>
+          <div className="min-w-0 text-sm">
+            <span className="font-semibold text-foreground">Follow-up: </span>
+            {latestFollowup ? (
+              <span className="text-muted-foreground">
+                <span className="tabular font-medium text-foreground">
+                  {formatDateOnly(String(latestFollowup.follow_up_date).slice(0, 10))}
+                </span>
+                {latestFollowup.clinic_name ? ` · ${latestFollowup.clinic_name}` : ""}
+                {latestFollowup.instructions
+                  ? ` — ${latestFollowup.instructions}`
+                  : " — Follow-up visit recommended."}
+              </span>
+            ) : !summary.data && !summary.error ? (
+              <span className="text-muted-foreground">Checking follow-up guidance…</span>
+            ) : (
+              <span className="text-muted-foreground">
+                No follow-up visit is scheduled yet. Doctor follow-up guidance appears here after a
+                completed visit.
+              </span>
+            )}
+          </div>
+        </div>
+        {latestFollowup && (
+          <span className="inline-flex w-fit shrink-0 items-center rounded-full border border-warning/30 bg-warning-soft px-2.5 py-0.5 text-xs font-semibold text-warning">
+            {followupStatusLabel}
+          </span>
+        )}
+      </section>
+
+      {/* MODAL 1: APPOINTMENT DETAILS MODAL */}
+      <Dialog
+        open={detailAppointment !== null}
+        onOpenChange={(open) => {
+          if (!open && !cancelBusy) setDetailAppointment(null);
+        }}
+      >
+        <DialogContent className="max-h-[90dvh] rounded-2xl">
+          <div className="border-b border-border pb-3 pr-8">
+            <div className="mb-1.5 flex items-center gap-2">
+              <AppointmentStatusBadge status={detailStatus} />
+            </div>
+            <DialogTitle className="text-lg font-bold sm:text-xl">
+              {detailClinicName || "Appointment Details"}
+            </DialogTitle>
+            <DialogDescription className="mt-0.5 text-xs sm:text-sm">
+              {detailTokenCode
+                ? `Token ${detailTokenCode} · ${formatDateTime(detailScheduledAt)}`
+                : formatDateTime(detailScheduledAt)}
+            </DialogDescription>
+          </div>
+
+          <div className="space-y-3 rounded-xl border border-border bg-muted/40 p-4 text-sm">
+            {detailTokenCode && (
+              <div className="flex justify-between gap-2">
+                <span className="text-muted-foreground">Token Number</span>
+                <span className="tabular-nums font-bold text-primary">{detailTokenCode}</span>
+              </div>
+            )}
+            <div className="flex justify-between gap-2">
+              <span className="text-muted-foreground">Patient Name</span>
+              <span className="text-right font-semibold text-foreground">{detailPatientName}</span>
+            </div>
+            <div className="flex justify-between gap-2">
+              <span className="text-muted-foreground">Age / DOB</span>
+              <span className="tabular-nums text-right font-semibold text-foreground">
+                {detailAge !== null ? `${detailAge} Years` : "—"}
+                {detailDob ? ` (${formatDateOnly(detailDob)})` : ""}
+              </span>
+            </div>
+            <div className="flex justify-between gap-2">
+              <span className="text-muted-foreground">Date &amp; Time</span>
+              <span className="tabular-nums text-right font-semibold text-foreground">
+                {formatDateTime(detailScheduledAt)}
+              </span>
+            </div>
+            <div className="flex justify-between gap-2">
+              <span className="text-muted-foreground">Department</span>
+              <span className="text-right font-semibold text-foreground">{detailDepartment}</span>
+            </div>
+            <div className="flex items-start justify-between gap-2">
+              <span className="shrink-0 text-muted-foreground">Attached Document</span>
+              <div className="min-w-0 text-right">
+                {detailLoading && !detailContext ? (
+                  <span className="text-xs text-muted-foreground">Loading…</span>
+                ) : detailContext?.attachments?.length ? (
+                  <div className="space-y-1">
+                    {detailContext.attachments.map((file) =>
+                      file.status === "ready" ? (
+                        <button
+                          key={file.id}
+                          type="button"
+                          onClick={() => {
+                            setDownloadError("");
+                            void api<{ url: string }>(
+                              `/appointment-attachments/${file.id}/download`,
+                            )
+                              .then((d) => {
+                                const a = document.createElement("a");
+                                a.href = d.url;
+                                a.target = "_blank";
+                                a.rel = "noopener noreferrer";
+                                a.click();
+                              })
+                              .catch((err) => setDownloadError(friendlyError(err)));
+                          }}
+                          className="block max-w-[200px] truncate text-right font-semibold text-primary hover:underline"
+                          title={`Download ${file.filename}`}
+                        >
+                          {file.filename}
+                        </button>
+                      ) : (
+                        <span
+                          key={file.id}
+                          className="block max-w-[200px] truncate font-medium text-muted-foreground"
+                        >
+                          {file.filename} ({file.status})
+                        </span>
+                      ),
+                    )}
+                  </div>
+                ) : (
+                  <span className="font-medium text-muted-foreground">None attached</span>
+                )}
+              </div>
+            </div>
+            <div className="border-t border-border pt-2.5">
+              <span className="mb-1.5 block text-xs text-muted-foreground">
+                Patient Notes / Symptoms
+              </span>
+              <p className="whitespace-pre-wrap break-words rounded-lg border border-border bg-card p-2.5 text-xs text-foreground sm:text-sm">
+                {detailNotes || "No additional notes provided."}
+              </p>
+            </div>
+          </div>
+
+          {downloadError && (
+            <p role="alert" className="text-xs text-destructive">
+              {downloadError}
+            </p>
+          )}
+
+          {detailError && (
+            <div
+              role="alert"
+              className="flex items-center justify-between gap-2 text-xs text-destructive"
+            >
+              <span>{detailError}</span>
+              <button
+                type="button"
+                onClick={() => setDetailAttempt((n) => n + 1)}
+                className="font-semibold underline"
+              >
+                Retry
+              </button>
+            </div>
+          )}
+
+          {detailStatus === "completed" && (
+            <div className="space-y-2.5 rounded-xl border border-primary/25 bg-primary-soft p-4">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold uppercase tracking-wider text-primary">
+                  Visit Prescription
+                </span>
+                <span className="text-xs font-semibold text-primary">PDF Ready</span>
+              </div>
+              <p className="text-xs text-foreground sm:text-sm">
+                {detailLoading && !detailContext
+                  ? "Loading prescription summary…"
+                  : detailContext?.prescriptionSummary ||
+                    "Consultation completed. Prescription ready to download."}
+              </p>
+              {detailContext?.visitId ? (
+                <a
+                  download
+                  href={`/api/patient/visits/${encodeURIComponent(detailContext.visitId)}/prescription-pdf`}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-xs font-semibold text-primary-foreground transition hover:bg-primary-hover sm:text-sm"
+                >
+                  <Download className="size-4" aria-hidden="true" />
+                  <span>Download Your Prescription (PDF)</span>
+                </a>
+              ) : !detailLoading ? (
+                <p className="text-xs text-muted-foreground">
+                  Your prescription PDF will be available here once finalized by the clinic.
+                </p>
+              ) : null}
+            </div>
+          )}
+
+          {confirmCancel && (
+            <div
+              role="alert"
+              className="space-y-2.5 rounded-xl border border-destructive/30 bg-destructive/10 p-3.5 text-sm"
+            >
+              <p className="font-semibold text-foreground">
+                Cancel this appointment and release your token?
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <Btn
+                  type="button"
+                  variant="secondary"
+                  disabled={cancelBusy}
+                  onClick={() => setConfirmCancel(false)}
+                  className="flex-1"
+                >
+                  Keep appointment
+                </Btn>
+                <Btn
+                  type="button"
+                  disabled={cancelBusy}
+                  onClick={() => void handleCancelDetailAppointment()}
+                  className="flex-1 bg-destructive text-destructive-foreground hover:opacity-90"
+                >
+                  {cancelBusy ? "Cancelling…" : "Yes, Cancel"}
+                </Btn>
+              </div>
+            </div>
+          )}
+
+          <div className="flex flex-col gap-2.5 pt-1 sm:flex-row">
+            {canCancelDetail && !confirmCancel && (
+              <button
+                type="button"
+                disabled={cancelBusy}
+                onClick={() => setConfirmCancel(true)}
+                className="flex-1 rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm font-semibold text-destructive transition hover:bg-destructive/15 disabled:opacity-50"
+              >
+                Cancel Appointment
+              </button>
+            )}
+            <Btn
+              type="button"
+              onClick={() => setDetailAppointment(null)}
+              disabled={cancelBusy}
+              className="flex-1 rounded-xl py-3 font-semibold"
+            >
+              Done
+            </Btn>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* MODAL 1b: STANDALONE VISIT PRESCRIPTION MODAL */}
+      <Dialog
+        open={detailVisit !== null}
+        onOpenChange={(open) => {
+          if (!open) setDetailVisit(null);
+        }}
+      >
+        <DialogContent className="max-h-[90dvh] rounded-2xl">
+          <div className="border-b border-border pb-3 pr-8">
+            <div className="mb-1.5 flex items-center gap-2">
+              <AppointmentStatusBadge status="completed" />
+            </div>
+            <DialogTitle className="text-lg font-bold sm:text-xl">
+              {detailVisit?.clinicName || "Visit Details"}
+            </DialogTitle>
+            <DialogDescription className="mt-0.5 text-xs sm:text-sm">
+              {detailVisit ? formatDateTime(detailVisit.visitAt) : ""}
+            </DialogDescription>
+          </div>
+
+          {detailVisit && (
+            <div className="space-y-3 rounded-xl border border-primary/25 bg-primary-soft p-4">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold uppercase tracking-wider text-primary">
+                  Visit Prescription
+                </span>
+                <span className="text-xs font-semibold text-primary">PDF Ready</span>
+              </div>
+              <p className="text-xs text-foreground sm:text-sm">
+                {detailVisit.prescription.items.length > 0
+                  ? detailVisit.prescription.items
+                      .map((i) => [i.medicine, i.dose, i.frequency, i.duration].filter(Boolean).join(" "))
+                      .join(", ")
+                  : detailVisit.patientSummary || "Consultation completed. Prescription ready to download."}
+              </p>
+              <a
+                download
+                href={`/api/patient/visits/${encodeURIComponent(detailVisit.id)}/prescription-pdf`}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-xs font-semibold text-primary-foreground transition hover:bg-primary-hover sm:text-sm"
+              >
+                <Download className="size-4" aria-hidden="true" />
+                <span>Download Your Prescription (PDF)</span>
+              </a>
+            </div>
+          )}
+
+          <Btn type="button" onClick={() => setDetailVisit(null)} className="w-full rounded-xl py-3 font-semibold">
+            Done
+          </Btn>
+        </DialogContent>
+      </Dialog>
+
+      {/* MODAL 2: BOOK APPOINTMENT MODAL */}
+      <Dialog
+        open={booking}
+        onOpenChange={(open) => {
+          if (busy) return;
+          if (!open && hasUnsavedBooking) {
+            setConfirmDiscard(true);
+            return;
+          }
+          if (!open) resetAndCloseBooking();
+          else setBooking(true);
+        }}
+      >
+        <DialogContent
+          className="max-h-[90dvh] rounded-xl overflow-hidden"
+          onPointerDownOutside={(e) => e.preventDefault()}
+          onInteractOutside={(e) => e.preventDefault()}
+          onEscapeKeyDown={(e) => {
+            if (busy) {
+              e.preventDefault();
+              return;
+            }
+            if (hasUnsavedBooking) {
+              e.preventDefault();
+              setConfirmDiscard(true);
+            }
+          }}
+        >
+          <div className="border-b border-border pb-3 pr-8">
+            <DialogTitle className="text-xl font-bold">Book Appointment</DialogTitle>
+            <DialogDescription className="mt-0.5 text-xs sm:text-sm">
+              Fill in your details below to get your token automatically.
+            </DialogDescription>
+          </div>
+
+          {confirmDiscard && (
+            <div
+              role="alert"
+              className="rounded-lg border border-warning/40 bg-warning-soft/50 p-3 text-sm"
+            >
+              <p className="font-medium text-foreground">Discard unsaved appointment details?</p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Your entered notes, attachments, or changes will be lost.
+              </p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <Btn type="button" variant="secondary" onClick={() => setConfirmDiscard(false)}>
+                  Keep editing
+                </Btn>
+                <Btn type="button" variant="danger" onClick={resetAndCloseBooking}>
+                  Discard &amp; close
+                </Btn>
+              </div>
+            </div>
+          )}
+
+          <form
+            className="space-y-4"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const f = new FormData(e.currentTarget);
+              const nameCheck = validatePersonName(
+                fullName || String(f.get("fullName") ?? ""),
+                "Full name",
+              );
+              if (!nameCheck.ok) {
+                setError(nameCheck.error);
+                return;
+              }
+              const submittedDob = dob || String(f.get("dateOfBirth") ?? "");
+              if (!submittedDob || !validBirthDate(submittedDob, today)) {
+                setError("Please enter a valid date of birth.");
+                return;
+              }
+              const scheduledAt = String(f.get("scheduledAt") ?? "");
+              if (!scheduledAt) {
+                setError("Please select an appointment time.");
+                return;
+              }
+              const selectedClinicId = effectiveClinicId || String(f.get("clinicId") ?? "");
+              if (!selectedClinicId) {
+                setError("Please select a clinic.");
+                return;
+              }
+              setBusy(true);
+              setError("");
+              void (async () => {
+                if (!patient.data)
+                  throw Error("Your patient profile is still loading. Please try again.");
+                await api("/patient/profile", {
+                  method: "PUT",
+                  body: {
+                    fullName: nameCheck.value,
+                    phone: patient.data.phone,
+                    dateOfBirth: submittedDob,
+                    gender: patient.data.gender || "",
+                  },
+                });
+                const booked = await api<{ id: string; token: { id: string; tokenCode: string } }>(
+                  "/patient/appointments",
+                  {
+                    method: "POST",
+                    body: {
+                      clinicId: selectedClinicId,
+                      scheduledAt,
+                      reason: "",
+                      patientNotes: notes,
+                    },
+                  },
+                );
+                const clinicName =
+                  activeClinics.find((c) => c.id === selectedClinicId)?.name ??
+                  clinics.find((c) => c.id === selectedClinicId)?.name ??
+                  "Clinic";
+                setConfirmed({
+                  ...booked,
+                  clinicName,
+                  token: { ...booked.token, status: "waiting" },
+                  scheduledAt,
+                });
+                if (files.length) {
+                  await uploadAppointmentFiles(booked.id, files, progress);
+                }
+                patient.reload();
+                appts.reload();
+                window.dispatchEvent(new Event("queuecare:refresh"));
+                window.dispatchEvent(new Event("queuecare:updated"));
+                setBooking(false);
+                setConfirmDiscard(false);
+              })()
+                .catch((err) => {
+                  setError(friendlyError(err));
+                  setRefresh((n) => n + 1);
+                })
+                .finally(() => setBusy(false));
+            }}
+          >
+            {!patient.data ? (
+              <ClinicalLoading error={patient.error} retry={patient.reload} />
+            ) : (
+              <>
+                <Field
+                  label="Full Name *"
+                  name="fullName"
+                  required
+                  minLength={MIN_FULL_NAME_LENGTH}
+                  maxLength={MAX_FULL_NAME_LENGTH}
+                  autoComplete="name"
+                  placeholder="Enter patient full name"
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                />
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <Field
+                    label="Date of Birth *"
+                    name="dateOfBirth"
+                    type="date"
+                    required
+                    max={today}
+                    value={dob}
+                    onChange={(e) => {
+                      const nextDob = e.target.value;
+                      setDob(nextDob);
+                      const calc = ageOnDate(nextDob, today);
+                      setAgeValue(calc !== null ? String(calc) : "");
+                    }}
+                  />
+                  <Field
+                    label="Age (Years) *"
+                    name="age"
+                    type="number"
+                    min={0}
+                    max={120}
+                    placeholder="e.g. 34"
+                    required
+                    value={ageValue}
+                    onChange={(e) => setAgeValue(e.target.value)}
+                  />
+                </div>
+
+                <div className="block">
+                  <label htmlFor={clinicSelectId} className="mb-1.5 block text-sm font-medium">
+                    Select Clinic / Center *
+                  </label>
+                  <SelectField
+                    id={clinicSelectId}
+                    name="clinicId"
+                    aria-label="Select Clinic / Center"
+                    required
+                    className="h-11 w-full rounded-lg border border-input bg-card px-3 text-sm"
+                    value={effectiveClinicId}
+                    onChange={(e) => {
+                      setClinicId(e.target.value);
+                      setError("");
+                    }}
+                  >
+                    {!activeClinics.length && <option value="">No clinics available</option>}
+                    {activeClinics.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </SelectField>
+                </div>
+
+                {effectiveClinicId && (
+                  <AppointmentSlotPicker
+                    clinicId={effectiveClinicId}
+                    refresh={refresh}
+                    variant="portal"
+                  />
+                )}
+
+                <AttachmentFields files={files} onChange={setFiles} disabled={busy} />
+
+                <label className="block">
+                  <span className="mb-1.5 block text-sm font-medium">
+                    Notes / Symptoms{" "}
+                    <span className="font-normal text-muted-foreground">(Optional)</span>
+                  </span>
+                  <textarea
+                    aria-label="Notes / Symptoms (Optional)"
+                    maxLength={2000}
+                    rows={2}
+                    placeholder="Write any symptoms, pain area, or note for the doctor..."
+                    className="w-full rounded-lg border border-input bg-card p-3 text-sm outline-none transition placeholder:text-muted-foreground/70 focus:border-primary focus:ring-4 focus:ring-primary/10"
+                    value={notes}
+                    onChange={(e) => setNotes(e.target.value)}
+                  />
+                </label>
+              </>
+            )}
+
+            {error && (
+              <p role="alert" className="text-sm text-destructive">
+                {error}
+              </p>
+            )}
+
+            <div className="flex gap-2.5 pt-2">
+              <Btn
+                type="button"
+                variant="secondary"
+                disabled={busy}
+                onClick={() => {
+                  if (hasUnsavedBooking) setConfirmDiscard(true);
+                  else resetAndCloseBooking();
+                }}
+                className="flex-1 rounded-xl py-3 font-semibold"
+              >
+                Cancel
+              </Btn>
+              <Btn
+                type="submit"
+                disabled={busy || !effectiveClinicId || !patient.data}
+                className="flex-1 rounded-xl py-3 font-bold"
+              >
+                {busy ? "Booking…" : "Confirm Booking"}
+              </Btn>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

@@ -3,6 +3,10 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createLocalApp } from "../app.ts";
 import { testDoctorHours } from "./availability-fixture.ts";
+import express from "express";
+import cookieParser from "cookie-parser";
+import { finalRoutes } from "../routes/final.ts";
+import { SupabaseDocumentStorage } from "../services/document-storage.ts";
 
 test("audit fixes: backend validation rejects oversized/SQL/script inputs and >5MB appointment upload prep", async () => {
   const app = createLocalApp({ log: () => {} });
@@ -263,5 +267,148 @@ test("audit fixes: backend validation rejects oversized/SQL/script inputs and >5
     }
   } finally {
     await app.close();
+  }
+});
+
+test("document storage supports sb_secret_ keys and auto-creates missing bucket on 404", async () => {
+  const prevUrl = process.env["SUPABASE_URL"];
+  const prevSecret = process.env["SUPABASE_SECRET_KEY"];
+  const prevFetch = globalThis.fetch;
+  const calls: Array<{ url: string; method: string; auth?: string; apikey?: string }> = [];
+  let signAttempt = 0;
+
+  process.env["SUPABASE_URL"] = "https://example.supabase.co/";
+  process.env["SUPABASE_SECRET_KEY"] = "sb_secret_test_key_12345";
+  globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
+    const h = (init?.headers ?? {}) as Record<string, string>;
+    calls.push({ url: String(input), method: init?.method ?? "GET", auth: h["Authorization"], apikey: h["apikey"] });
+    if (String(input).includes("/storage/v1/object/upload/sign/")) {
+      signAttempt++;
+      if (signAttempt === 1) {
+        return new Response(JSON.stringify({ statusCode: "404", error: "Bucket not found" }), { status: 400 });
+      }
+      return new Response(JSON.stringify({ url: "/object/upload/sign/queuecare-medical/file.pdf?token=abc" }), { status: 200 });
+    }
+    if (String(input).endsWith("/storage/v1/bucket")) {
+      return new Response(JSON.stringify({ name: "queuecare-medical" }), { status: 200 });
+    }
+    return new Response("{}", { status: 200 });
+  }) as typeof fetch;
+
+  try {
+    const storage = new SupabaseDocumentStorage();
+    const uploadUrl = await storage.uploadUrl("appointments/a1/f1");
+    assert.equal(uploadUrl, "https://example.supabase.co/storage/v1/object/upload/sign/queuecare-medical/file.pdf?token=abc");
+    assert.equal(calls.length, 3);
+    assert.equal(calls[0]!.apikey, "sb_secret_test_key_12345");
+    assert.equal(calls[0]!.auth, undefined);
+    assert.ok(calls[1]!.url.endsWith("/storage/v1/bucket"));
+  } finally {
+    globalThis.fetch = prevFetch;
+    if (prevUrl === undefined) delete process.env["SUPABASE_URL"];
+    else process.env["SUPABASE_URL"] = prevUrl;
+    if (prevSecret === undefined) delete process.env["SUPABASE_SECRET_KEY"];
+    else process.env["SUPABASE_SECRET_KEY"] = prevSecret;
+  }
+});
+
+test("account password-otp routes validate 6-digit codes, reject same password, and update via verified token", async () => {
+  const baseApp = createLocalApp({ log: () => {} });
+  const otpCalls: string[] = [];
+  const customRouter = finalRoutes(
+    baseApp.db,
+    () => {},
+    {
+      async sendRecoveryOtp(u) {
+        otpCalls.push("send:" + u.email);
+      },
+      async verifyRecoveryOtp(email, code) {
+        otpCalls.push("verify:" + email + ":" + code);
+        return { recoveryToken: "supa-token-xyz" };
+      },
+      async verifyAndSyncRecoveryToken(token, email) {
+        otpCalls.push("sync:" + token + ":" + email);
+      },
+    },
+  );
+  const host = express();
+  host.use(express.json());
+  host.use(cookieParser());
+  host.use("/api", baseApp.expressApp);
+  const mounted = express();
+  mounted.use(express.json());
+  mounted.use(cookieParser());
+  mounted.use("/api", customRouter);
+  // Register and obtain a cookie via baseApp first
+  baseApp.http.listen(0, "127.0.0.1");
+  await once(baseApp.http, "listening");
+  const baseAddr = baseApp.http.address();
+  assert.ok(baseAddr && typeof baseAddr !== "string");
+  const baseApi = `http://127.0.0.1:${baseAddr.port}/api`;
+
+  const customServer = mounted.listen(0, "127.0.0.1");
+  await once(customServer, "listening");
+  const customAddr = customServer.address();
+  assert.ok(customAddr && typeof customAddr !== "string");
+  const otpApi = `http://127.0.0.1:${customAddr.port}/api`;
+
+  try {
+    const reg = await fetch(baseApi + "/auth/register", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-QueueCare-Request": "1" },
+      body: JSON.stringify({
+        fullName: "Otp Patient",
+        email: "otp-patient@example.com",
+        phone: "03001234567",
+        password: "OldPassword123!",
+      }),
+    });
+    assert.equal(reg.status, 201);
+    const cookie = reg.headers.get("set-cookie")?.split(";")[0] ?? "";
+
+    const sendRes = await fetch(otpApi + "/account/password-otp/send", {
+      method: "POST",
+      headers: { Cookie: cookie, "Content-Type": "application/json" },
+      body: JSON.stringify({}),
+    });
+    assert.equal(sendRes.status, 200);
+
+    const badVerify = await fetch(otpApi + "/account/password-otp/verify", {
+      method: "POST",
+      headers: { Cookie: cookie, "Content-Type": "application/json" },
+      body: JSON.stringify({ code: "abc" }),
+    });
+    assert.equal(badVerify.status, 400);
+
+    const okVerify = await fetch(otpApi + "/account/password-otp/verify", {
+      method: "POST",
+      headers: { Cookie: cookie, "Content-Type": "application/json" },
+      body: JSON.stringify({ code: "123456" }),
+    });
+    assert.equal(okVerify.status, 200);
+    const verifyJson = (await okVerify.json()) as { data: { recoveryToken: string } };
+    assert.equal(verifyJson.data.recoveryToken, "supa-token-xyz");
+
+    const samePw = await fetch(otpApi + "/account/password-otp", {
+      method: "PUT",
+      headers: { Cookie: cookie, "Content-Type": "application/json" },
+      body: JSON.stringify({ recoveryToken: "supa-token-xyz", newPassword: "OldPassword123!" }),
+    });
+    assert.equal(samePw.status, 400);
+
+    const changedPw = await fetch(otpApi + "/account/password-otp", {
+      method: "PUT",
+      headers: { Cookie: cookie, "Content-Type": "application/json" },
+      body: JSON.stringify({ recoveryToken: "supa-token-xyz", newPassword: "BrandNewPassword123!" }),
+    });
+    assert.equal(changedPw.status, 200);
+    assert.deepEqual(otpCalls, [
+      "send:otp-patient@example.com",
+      "verify:otp-patient@example.com:123456",
+      "sync:supa-token-xyz:otp-patient@example.com",
+    ]);
+  } finally {
+    customServer.close();
+    await baseApp.close();
   }
 });

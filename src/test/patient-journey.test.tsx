@@ -10,7 +10,9 @@ vi.mock("@/api/client", () => ({
           followups: [],
           notifications: [],
         }
-      : [],
+      : path === "/patient/profile"
+        ? { id: "u1", fullName: "Zain", phone: "03001234567", dateOfBirth: "1990-01-01", gender: "male" }
+        : [],
   ),
 }));
 vi.mock("@/components/protected-route", () => ({
@@ -23,6 +25,7 @@ vi.mock("@/services/auth", () => ({
   logout: vi.fn(async () => {}),
   resetPassword: vi.fn(async () => {}),
 }));
+
 import { QueryClient } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -38,7 +41,6 @@ import { actions } from "@/test/fixtures/queue-store";
 import { Route as LoginRoute } from "@/routes/login";
 import { Route as PatientRoute } from "@/routes/patient";
 import { Route as DashboardRoute } from "@/routes/patient.dashboard";
-import { Join } from "@/routes/patient.join-queue";
 import { Route as HistoryRoute } from "@/routes/patient.history";
 
 beforeEach(() => {
@@ -46,6 +48,7 @@ beforeEach(() => {
   actions.resetDemo();
 });
 afterEach(cleanup);
+
 function renderPatientApp() {
   const root = createRootRouteWithContext<{ queryClient: QueryClient }>()({ component: Outlet });
   const login = createRoute({
@@ -63,21 +66,21 @@ function renderPatientApp() {
     path: "dashboard",
     component: DashboardRoute.options.component!,
   });
-  const join = createRoute({ getParentRoute: () => patient, path: "get-token", component: Join });
-    const history = createRoute({
+  const history = createRoute({
     getParentRoute: () => patient,
     path: "history",
     component: HistoryRoute.options.component!,
   });
   const router = createRouter({
-    routeTree: root.addChildren([login, patient.addChildren([dashboard, join, history])]),
+    routeTree: root.addChildren([login, patient.addChildren([dashboard, history])]),
     history: createMemoryHistory({ initialEntries: ["/login"] }),
     context: { queryClient: new QueryClient() },
   });
   render(<RouterProvider router={router} />);
   return router;
 }
-it("preserves login, anonymous appointment-token tracking, completion and history", async () => {
+
+it("preserves login, merged dashboard booking status, appointments card, and visit history route", async () => {
   const router = renderPatientApp();
   await screen.findByRole("heading", { name: "Welcome back" });
   fireEvent.change(screen.getByRole("textbox", { name: "Email" }), {
@@ -85,16 +88,13 @@ it("preserves login, anonymous appointment-token tracking, completion and histor
   });
   fireEvent.change(screen.getByLabelText("Password"), { target: { value: "TestPassword123!" } });
   fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+
   await screen.findByRole("heading", { name: "Welcome, Zain" });
-  expect(screen.getAllByText("~20 min").length).toBeGreaterThanOrEqual(1);
+  expect(screen.getByRole("region", { name: "Booking status" })).toBeVisible();
+  expect(screen.getByRole("region", { name: "Your appointments" })).toBeVisible();
   expect(screen.queryByText("Sara Ali")).not.toBeInTheDocument();
   expect(screen.queryByText("Ahmed Khan")).not.toBeInTheDocument();
-  act(() => actions.demo("almost"));
-  expect(await screen.findByText(/2 patients ahead in queue/i)).toBeVisible();
-  act(() => actions.call("A-024"));
-  expect(await screen.findByText(/Your turn now/i)).toBeVisible();
-  act(() => actions.markDone());
-  expect(await screen.findByText("Visit completed.")).toBeVisible();
+
   await act(async () => {
     await router.navigate({ to: "/patient/history" });
   });
@@ -103,19 +103,3 @@ it("preserves login, anonymous appointment-token tracking, completion and histor
   expect(screen.getByText("A-024")).toBeInTheDocument();
   await waitFor(() => expect(router.state.location.pathname).toBe("/patient/history"));
 }, 15000);
-it.each(["no-queue", "completed"] as const)(
-  "dashboard preserves the original %s token state",
-  async (scenario) => {
-    actions.demo(scenario);
-    const router = renderPatientApp();
-    await act(async () => {
-      await router.navigate({ to: "/patient/dashboard" });
-    });
-    await screen.findByRole("heading", { name: "Welcome, Zain" });
-    expect(screen.queryByRole("button", { name: /Get.*token/ })).toBeNull();
-    expect(screen.queryByRole("link", { name: /Get.*token/ })).toBeNull();
-    if (scenario === "no-queue")
-      expect(await screen.findByText(/No upcoming appointment token yet/i)).toBeInTheDocument();
-    else expect(screen.getByText("Visit completed.")).toBeInTheDocument();
-  },
-);

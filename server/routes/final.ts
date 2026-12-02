@@ -1,6 +1,7 @@
 import { ensureAppointmentQueue } from "../services/appointment-tokens.ts";
 import { rememberSlot } from "../services/availability.ts";
 import { deliverEmails } from "../services/email.ts";
+import { SupabaseRecoveryOtp, type RecoveryOtpService } from "../services/supabase-recovery-otp.ts";
 import { Router } from "express";
 import { z } from "zod";
 import { createHash } from "node:crypto";
@@ -32,7 +33,7 @@ const text = z.string().trim().max(250),
         return u.protocol === "https:" && !u.username && !u.password;
       }, "Use a public HTTPS image URL."),
   ]);
-export function finalRoutes(db: Database, notify: Notify) {
+export function finalRoutes(db: Database, notify: Notify, recoveryOtp: RecoveryOtpService = new SupabaseRecoveryOtp()) {
   const r = Router(),
     admin = requireRole(db, "admin"),
     auth = requireRole(db),
@@ -573,6 +574,106 @@ export function finalRoutes(db: Database, notify: Notify) {
         .prepare("DELETE FROM sessions WHERE user_id=? AND token_hash<>?")
         .run(u.id, createHash("sha256").update(sessionCookie(req)).digest("hex"));
       await audit(db, u.id, "account.password_changed", "user", u.id);
+    });
+    send(res, { changed: true });
+  });
+
+  async function otpRateLimited(scopeName: string, key: string, limit: number) {
+    return atomic(db, async () => {
+      const now = Date.now(),
+        bucket = scopeName + ":" + createHash("sha256").update(key).digest("hex");
+      await db.prepare("DELETE FROM auth_rate_limits WHERE expires_at<=?").run(now);
+      await db
+        .prepare(
+          "INSERT INTO auth_rate_limits VALUES (?,1,?) ON CONFLICT(bucket) DO UPDATE SET attempts=auth_rate_limits.attempts+1",
+        )
+        .run(bucket, now + 15 * 60000);
+      const row = await one<{ attempts: number }>(
+        db,
+        "SELECT attempts FROM auth_rate_limits WHERE bucket=?",
+        bucket,
+      );
+      return (row?.attempts ?? 0) > limit;
+    });
+  }
+  r.post("/account/password-otp/send", auth, async (_req, res) => {
+    const u = user(res);
+    if (await otpRateLimited("account_otp_send", u.id, 5))
+      throw new ApiError(
+        429,
+        "TOO_MANY_ATTEMPTS",
+        "Too many code requests. Please wait 15 minutes before trying again.",
+      );
+    await recoveryOtp.sendRecoveryOtp({ email: u.email, fullName: u.full_name });
+    await audit(db, u.id, "account.password_otp_sent", "user", u.id);
+    res.json({
+      success: true,
+      data: {
+        email: u.email,
+        message: "A 6-digit verification code has been sent to your email.",
+      },
+    });
+  });
+  r.post("/account/password-otp/verify", auth, async (req, res) => {
+    const u = user(res);
+    const body = z
+      .object({
+        code: z
+          .string()
+          .trim()
+          .regex(/^\d{6}$/, "Enter the 6-digit verification code from your email."),
+      })
+      .strict()
+      .parse(req.body);
+    if (await otpRateLimited("account_otp_verify", u.id, 5))
+      throw new ApiError(
+        429,
+        "TOO_MANY_ATTEMPTS",
+        "Too many verification attempts. Please wait 15 minutes and request a new code.",
+      );
+    const verified = await recoveryOtp.verifyRecoveryOtp(u.email, body.code);
+    await audit(db, u.id, "account.password_otp_verified", "user", u.id);
+    res.json({
+      success: true,
+      data: {
+        verified: true,
+        recoveryToken: verified.recoveryToken,
+      },
+    });
+  });
+  r.put("/account/password-otp", auth, async (req, res) => {
+    const p = z
+        .string()
+        .superRefine((x, ctx) => {
+          const check = validatePassword(x, 12);
+          if (!check.ok) ctx.addIssue({ code: z.ZodIssueCode.custom, message: check.error });
+        }),
+      c = z
+        .object({
+          recoveryToken: z.string().trim().min(10).max(4096),
+          newPassword: p,
+        })
+        .strict()
+        .parse(req.body),
+      u = user(res);
+    if (await compare(c.newPassword, u.password_hash))
+      throw new ApiError(
+        400,
+        "SAME_PASSWORD",
+        "New password must be different from the current password.",
+      );
+    await recoveryOtp.verifyAndSyncRecoveryToken(c.recoveryToken, u.email, c.newPassword);
+    const encoded = await hash(c.newPassword, 12);
+    await atomic(db, async () => {
+      const changed = (await db
+        .prepare("UPDATE users SET password_hash=?,updated_at=? WHERE id=? AND password_hash=?")
+        .run(encoded, stamp(), u.id, u.password_hash)) as { changes: number };
+      if (changed.changes !== 1)
+        throw new ApiError(409, "ACCOUNT_CHANGED", "Your account changed. Please sign in again.");
+      await db
+        .prepare("DELETE FROM sessions WHERE user_id=? AND token_hash<>?")
+        .run(u.id, createHash("sha256").update(sessionCookie(req)).digest("hex"));
+      await audit(db, u.id, "account.password_changed_otp", "user", u.id);
     });
     send(res, { changed: true });
   });

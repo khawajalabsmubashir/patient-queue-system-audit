@@ -60,7 +60,7 @@ export function notificationHref(n: AppNotification, role: string) {
       return patient ? "/patient/documents" : "/admin/documents";
     case "appointment":
       return patient
-        ? "/patient/appointments"
+        ? "/patient/dashboard#your-appointments"
         : role === "admin"
           ? "/admin/appointments"
           : "/staff";

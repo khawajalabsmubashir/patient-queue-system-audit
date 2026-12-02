@@ -312,40 +312,28 @@ describe("Audit fixes verification", () => {
     expect(screen.queryByRole("button", { name: /Manage tags/i })).toBeNull();
   });
 
-  it("Fix 6 & Issue 17: Single main nav bar (Home, Appointments), 2-item Profile dropdown, and Home-only Clinic footer", async () => {
-    mocks.api.mockResolvedValue({
-      clinic: {
-        display_name: "Health Point",
-        logo_url: "",
-        footer: "",
-        email: "care@healthpoint.pk",
-      },
-      doctor: null,
-    });
-    mocks.pathname = "/patient/appointments";
+  it("Fix 6 & Issue 17: Single minimal top bar (no nav tabs/clinic dropdown), 2-item Profile dropdown, and Neuro Spine Care Center footer on Home", async () => {
+    mocks.api.mockResolvedValue({});
+    mocks.pathname = "/patient/profile";
     const PatientComponent = PatientRoute.options.component!;
     const { unmount } = render(<PatientComponent />);
 
-    // Only one primary nav bar with Home & Appointments
-    expect(screen.queryByRole("navigation", { name: "Patient records" })).toBeNull();
-    const mainNav = screen.getByRole("navigation", { name: "Main navigation" });
-    expect(within(mainNav).getByText("Home")).toBeVisible();
-    expect(within(mainNav).getByText("Appointments")).toBeVisible();
-    expect(within(mainNav).queryByText("Live queue")).toBeNull();
-    expect(within(mainNav).queryByRole("button", { name: /My records/i })).toBeNull();
+    // Top bar omits Home/Appointments nav links and omits ClinicSwitcher
+    expect(screen.queryByRole("navigation", { name: "Main navigation" })).toBeNull();
+    expect(screen.queryByText("Home")).toBeNull();
+    expect(screen.queryByText("Appointments")).toBeNull();
+    expect(screen.queryByTestId("clinic-switcher")).toBeNull();
+    expect(screen.queryByText("Patient Portal")).toBeNull();
 
-    // Sign Out is NOT a separate standalone navbar button
     const header = document.querySelector("header")!;
+    expect(within(header).getByText("Neuro Spine Care Center")).toBeVisible();
     expect(within(header).queryByRole("button", { name: /^Sign Out$/i })).toBeNull();
-
-    // QueueBoundary remains omitted on non-queue appointments route
-    expect(screen.queryByTestId("queue-boundary")).toBeNull();
     expect(screen.getByTestId("route-outlet")).toBeVisible();
 
-    // Footer is NOT rendered on non-Home pages (/patient/appointments)
+    // Footer is NOT rendered on non-Home pages (/patient/profile)
     expect(document.querySelector("footer")).toBeNull();
 
-    // Profile dropdown includes ONLY Profile & Account and Sign Out -> confirmation prompt without scroll-lock
+    // Profile dropdown includes ONLY Profile & Account and Sign Out -> confirmation prompt
     const profileTrigger = within(header).getByRole("button", { name: "Profile menu" });
     fireEvent.keyDown(profileTrigger, { key: "Enter", code: "Enter" });
     const items = await screen.findAllByRole("menuitem");
@@ -356,7 +344,6 @@ describe("Audit fixes verification", () => {
     );
     expect(document.body.style.overflow).toBe("");
     expect(document.body.hasAttribute("data-scroll-locked")).toBe(false);
-
     const signOutItem = screen.getByRole("menuitem", { name: /Sign Out/i });
     fireEvent.click(signOutItem);
     const dialog = await screen.findByRole("alertdialog");
@@ -369,12 +356,19 @@ describe("Audit fixes verification", () => {
     const footer = document.querySelector("footer")!;
     expect(footer).not.toBeNull();
     expect(footer.className).toContain("bg-[#0d4633]");
-    expect(footer).toHaveTextContent("Health Point");
+    expect(footer).toHaveTextContent("Neuro Spine Care Center");
     expect(footer).toHaveTextContent("Dr. Umar Zafar Ali");
-    expect(footer).toHaveTextContent("Plot 12, Clifton Block 5");
+    expect(footer).toHaveTextContent("Neuro Medical Clinic");
+    expect(footer).toHaveTextContent("Ground Floor, Mall Road Saddar, Rawalpindi.");
     expect(footer).toHaveTextContent("+92 42 3500 1200");
+    expect(footer).toHaveTextContent("+92 333 331 1042");
+    expect(footer).toHaveTextContent("clinicneurology4@gmail.com");
+    expect(footer).toHaveTextContent("Neuro Spine Care Center - Main");
+    expect(footer).toHaveTextContent(/Monday – Saturday/i);
     expect(footer).toHaveTextContent(/All rights reserved/i);
     expect(within(footer).getByRole("link", { name: /Google Maps Directions Link/i })).toBeVisible();
+    expect(within(footer).getByRole("link", { name: /Dr. Umar Zafar Contact Page/i })).toBeVisible();
+    expect(within(footer).getByRole("link", { name: /Appointments & Booking/i })).toBeVisible();
     expect(within(footer).getByRole("link", { name: /Profile & Account/i })).toHaveAttribute(
       "href",
       "/patient/profile",
@@ -876,8 +870,18 @@ describe("Audit fixes verification", () => {
     expect(screen.queryByText(/Northstar Medical Clinic/)).toBeNull();
   });
 
-  it("Issue 17 & BUG-27: Redesigned Patient Home has Welcome bar, Live queue top-corner + Simulate Queue, Follow-up small message, History & My Visits without Consultation doctor text, and zero Give up token", async () => {
+  it("Issue 17 & BUG-27: Merged Patient Home displays Welcome CTA, Booking Status, filtered Your Appointments with details modal, Follow-up banner, and zero Give up token", async () => {
     mocks.api.mockImplementation((path: string) => {
+      if (path.includes("/patient/profile")) {
+        return Promise.resolve({
+          id: "u1",
+          fullName: "Dr. Admin",
+          phone: "03001234567",
+          address: "12 Clifton",
+          dateOfBirth: "1990-01-01",
+          gender: "male",
+        });
+      }
       if (path.includes("/patient/appointments")) {
         return Promise.resolve([
           {
@@ -887,6 +891,22 @@ describe("Audit fixes verification", () => {
             scheduledAt: "2030-11-19T10:45",
             status: "confirmed",
             token: { id: "tok-1", tokenCode: "HP-001", status: "waiting" },
+          },
+          {
+            id: "appt-two",
+            clinicId: "clinic",
+            clinicName: "Health Point",
+            scheduledAt: "2030-12-01T11:30",
+            status: "scheduled",
+            token: { id: "tok-2", tokenCode: "HP-002", status: "waiting" },
+          },
+          {
+            id: "appt-past",
+            clinicId: "clinic",
+            clinicName: "Health Point",
+            scheduledAt: "2025-10-10T09:15",
+            status: "completed",
+            token: { id: "tok-3", tokenCode: "HP-003", status: "done" },
           },
         ]);
       }
@@ -899,18 +919,6 @@ describe("Audit fixes verification", () => {
             clinic_name: "Health Point",
             status: "confirmed",
           },
-          visit: {
-            clinic_id: "clinic",
-            visit_at: "2026-11-16T09:00:00Z",
-            clinic_name: "Health Point",
-          },
-          prescription: {
-            clinic_id: "clinic",
-            prescribed_at: "2026-11-16T09:00:00Z",
-            clinic_name: "Health Point",
-          },
-          document: null,
-          bills: { balance: 25000, unpaid_count: 1 },
           followups: [
             {
               id: "fu-1",
@@ -925,38 +933,7 @@ describe("Audit fixes verification", () => {
         });
       }
       if (path.includes("/patient/visits")) {
-        return Promise.resolve([
-          {
-            id: "visit-1",
-            patientId: "u1",
-            patientName: "Dr. Admin",
-            clinicId: "clinic",
-            clinicName: "Health Point",
-            clinicAddress: "Plot 12, Clifton Block 5",
-            clinicPhone: "03001112233",
-            doctorName: "Dr. Ayesha Mahmood",
-            visitAt: "2026-11-16T09:00:00Z",
-            status: "completed",
-            patientSummary: "Spine checkup",
-            diagnosis: null,
-            treatmentPlan: "Daily lumbar stretches",
-            followUpInstructions: "",
-            followUpDate: null,
-            completedAt: "2026-11-16T09:30:00Z",
-            prescription: {
-              instructions: "",
-              items: [
-                {
-                  medicine: "Mecobalamin 500mcg",
-                  dose: "1 tab",
-                  frequency: "Daily",
-                  duration: "30 days",
-                  instructions: "After breakfast",
-                },
-              ],
-            },
-          },
-        ]);
+        return Promise.resolve([]);
       }
       return Promise.resolve([]);
     });
@@ -969,23 +946,26 @@ describe("Audit fixes verification", () => {
     expect(greeting).toBeVisible();
     const heroSection = greeting.closest("section")!;
     expect(within(heroSection).getByRole("button", { name: /Book Appointment/i })).toBeVisible();
-    expect(within(heroSection).queryByRole("link", { name: /Live queue/i })).toBeNull();
-    expect(screen.queryByRole("region", { name: "Quick actions" })).toBeNull();
 
-    // Animation-only non-clickable Live queue indicator at top corner of the queue box + Token HP-001 + NO Give up token on Home
-    const queueSection = screen.getByRole("region", { name: "Live queue status" });
-    expect(within(queueSection).queryByRole("link", { name: /Live queue/i })).toBeNull();
-    expect(within(queueSection).queryByRole("button", { name: /Live queue/i })).toBeNull();
-    expect(within(queueSection).getByText("Live queue")).toBeVisible();
-    expect((await within(queueSection).findAllByText("HP-001")).length).toBeGreaterThanOrEqual(1);
+    // Booking Status card shows next appointment date/clinic/time
+    const statusSection = screen.getByRole("region", { name: "Booking status" });
+    expect(statusSection).toHaveTextContent(/Your appointment is booked on/i);
+    expect(statusSection).toHaveTextContent(/Health Point/i);
+    expect(statusSection).toHaveTextContent(/10:45 AM/i);
     expect(screen.queryByRole("button", { name: /Give up token/i })).toBeNull();
 
-    // Interactive Simulate Queue cycles queue stages cleanly
-    fireEvent.click(within(queueSection).getByRole("button", { name: /Simulate Queue/i }));
-    expect(within(queueSection).getByText("Your turn is coming soon...")).toBeVisible();
-    fireEvent.click(within(queueSection).getByRole("button", { name: /Simulate Queue/i }));
-    expect(within(queueSection).getByText("Your turn now — please proceed")).toBeVisible();
-    expect(within(queueSection).getByText("NOW")).toBeVisible();
+    // Your Appointments card with filter dropdown, 2 visible items initially + View all toggle
+    const apptsSection = screen.getByRole("region", { name: "Your appointments" });
+    expect(within(apptsSection).getByRole("heading", { name: "Your Appointments" })).toBeVisible();
+    const filterSelect = within(apptsSection).getByLabelText("Filter appointments");
+    expect(within(filterSelect).getByText("All Appointments (3)")).toBeInTheDocument();
+    expect(within(apptsSection).getAllByRole("button", { name: /View details/i })).toHaveLength(2);
+    fireEvent.click(within(apptsSection).getByRole("button", { name: /View all (3)/i }));
+    expect(within(apptsSection).getAllByRole("button", { name: /View details/i })).toHaveLength(3);
+
+    // Filter to Past Visits & History
+    fireEvent.change(filterSelect, { target: { value: "completed" } });
+    expect(within(apptsSection).getAllByRole("button", { name: /View details/i })).toHaveLength(1);
 
     // Small Follow-up message shows real follow-up guidance + Pending status
     const followupRegion = screen.getByRole("region", { name: "Follow-up message" });
@@ -993,24 +973,9 @@ describe("Audit fixes verification", () => {
       within(followupRegion).getByText(/Take proper rest and medicine on time./i),
     ).toBeVisible();
     expect(within(followupRegion).getByText("Pending")).toBeVisible();
-
-    // History & My Visits shows date selector + Download PDF link without Consultation with Dr. subtitle
-    const historySection = screen.getByRole("region", { name: "History and my visits" });
-    expect(
-      within(historySection).getByRole("heading", { name: "History & My Visits" }),
-    ).toBeVisible();
-    expect(
-      await within(historySection).findByRole("link", {
-        name: /Download Your Prescription \(PDF\)/i,
-      }),
-    ).toHaveAttribute("href", "/api/patient/visits/visit-1/prescription-pdf");
-    expect(within(historySection).queryByText(/Consultation with Dr./i)).toBeNull();
-    expect(within(historySection).queryByText(/Ayesha Mahmood/i)).toBeNull();
-    expect(within(historySection).queryByRole("link", { name: /view visit summary/i })).toBeNull();
-    expect(within(historySection).queryByRole("link", { name: /My visits/i })).toBeNull();
   });
 
-  it("Issue 17: Unified Profile & Account page omits Patient ID and Address, preserves Email/Phone/DOB/Gender and embeds Account Security", async () => {
+  it("Issue 17: Unified Profile & Account page omits Patient ID and Address, preserves Email/Phone/DOB/Gender and uses 2-step Supabase email OTP for password updates", async () => {
     mocks.api.mockImplementation((path: string) => {
       if (path.includes("/patient/profile")) {
         return Promise.resolve({
@@ -1036,9 +1001,20 @@ describe("Audit fixes verification", () => {
           sessions: [{ expiresAt: Date.now() + 3600_000, current: true }],
         });
       }
+      if (path === "/account/password-otp/send") {
+        return Promise.resolve({
+          email: "sara@example.com",
+          message: "A 6-digit verification code has been sent to your email.",
+        });
+      }
+      if (path === "/account/password-otp/verify") {
+        return Promise.resolve({ verified: true, recoveryToken: "supa-recovery-tok" });
+      }
+      if (path === "/account/password-otp") {
+        return Promise.resolve({ changed: true });
+      }
       return Promise.resolve({});
     });
-
     const ProfileComponent = ProfileRoute.options.component!;
     render(<ProfileComponent />);
 
@@ -1047,19 +1023,51 @@ describe("Audit fixes verification", () => {
     expect(screen.queryByText(/NSCC-2026-8841/)).toBeNull();
     expect(screen.queryByLabelText(/Patient ID/i)).toBeNull();
     expect(screen.queryByLabelText(/Address/i)).toBeNull();
-
     expect(screen.getByLabelText("Email (sign-in identity)")).toHaveValue("sara@example.com");
     expect(screen.getByLabelText("Full name")).toHaveValue("Sara Tariq");
     expect(screen.getByLabelText("Phone")).toHaveValue("03008291045");
     expect(screen.getByLabelText("Date of birth")).toHaveValue("1992-05-12");
 
-    // Embedded Account Security section directly below Personal Details
+    // Embedded Account Security uses 2-step 6-digit email OTP verification
     expect(await screen.findByRole("heading", { name: "Account Security" })).toBeVisible();
-    expect(screen.getByLabelText("Current password")).toBeVisible();
-    expect(screen.getByLabelText("New password")).toBeVisible();
-    expect(screen.getByLabelText("Confirm new password")).toBeVisible();
+    expect(screen.getAllByText(/Step 1 — Verify your email/i).length).toBeGreaterThanOrEqual(1);
+    expect(screen.queryByLabelText("Current password")).toBeNull();
     expect(screen.queryByRole("button", { name: /sign out other sessions/i })).toBeNull();
     expect(screen.queryByText(/doctor-recorded/i)).toBeNull();
+
+    // Step 1: send & verify 6-digit OTP
+    fireEvent.click(screen.getByRole("button", { name: /Send 6-digit verification code/i }));
+    await waitFor(() =>
+      expect(mocks.api).toHaveBeenCalledWith("/account/password-otp/send", {
+        method: "POST",
+        body: {},
+      }),
+    );
+    fireEvent.change(await screen.findByLabelText("6-digit verification code"), {
+      target: { value: "482913" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Verify code" }));
+    await waitFor(() =>
+      expect(mocks.api).toHaveBeenCalledWith("/account/password-otp/verify", {
+        method: "POST",
+        body: { code: "482913" },
+      }),
+    );
+
+    // Step 2: create new password
+    fireEvent.change(await screen.findByLabelText("New password"), {
+      target: { value: "NewSecurePass123!" },
+    });
+    fireEvent.change(screen.getByLabelText("Confirm new password"), {
+      target: { value: "NewSecurePass123!" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save new password" }));
+    await waitFor(() =>
+      expect(mocks.api).toHaveBeenCalledWith("/account/password-otp", {
+        method: "PUT",
+        body: { recoveryToken: "supa-recovery-tok", newPassword: "NewSecurePass123!" },
+      }),
+    );
 
     fireEvent.click(screen.getByRole("button", { name: "Save Personal Details" }));
     await waitFor(() =>
@@ -1338,5 +1346,7 @@ describe("Audit fixes verification", () => {
         }),
       ),
     );
+    expect(await screen.findByRole("heading", { name: "Appointment confirmed" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: /Give up token/i })).toBeNull();
   });
 });

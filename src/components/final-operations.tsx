@@ -396,7 +396,11 @@ export function AccountSecurityPanel({ embedded = false }: { embedded?: boolean 
     }>("/account"),
     [error, setError] = useState(""),
     [message, setMessage] = useState(""),
-    [busy, setBusy] = useState(false);
+    [busy, setBusy] = useState(false),
+    [otpSent, setOtpSent] = useState(false),
+    [otpCode, setOtpCode] = useState(""),
+    [recoveryToken, setRecoveryToken] = useState("");
+
   async function action(path: string, body: unknown, method: string) {
     setBusy(true);
     setError("");
@@ -413,15 +417,92 @@ export function AccountSecurityPanel({ embedded = false }: { embedded?: boolean 
       setBusy(false);
     }
   }
+
+  async function sendVerificationCode() {
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const res = await api<{ email: string; message: string }>("/account/password-otp/send", {
+        method: "POST",
+        body: {},
+      });
+      setOtpSent(true);
+      setMessage(res.message || "A 6-digit verification code has been sent to your email.");
+    } catch (e) {
+      setError(friendlyError(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function verifySixDigitCode(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const cleaned = otpCode.trim();
+    if (!/^\d{6}$/.test(cleaned)) {
+      setError("Enter the 6-digit verification code sent to your email.");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const res = await api<{ verified: boolean; recoveryToken: string }>(
+        "/account/password-otp/verify",
+        {
+          method: "POST",
+          body: { code: cleaned },
+        },
+      );
+      setRecoveryToken(res.recoveryToken);
+      setOtpCode("");
+      setMessage("Email verified. Create your new password below.");
+    } catch (err) {
+      setError(friendlyError(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function submitNewOtpPassword(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const f = new FormData(form);
+    const nextPw = String(f.get("newPassword") ?? "");
+    const confirmPw = String(f.get("confirm") ?? "");
+    const pwCheck = validatePassword(nextPw, 12);
+    if (!pwCheck.ok) {
+      setError(pwCheck.error);
+      return;
+    }
+    if (nextPw !== confirmPw) {
+      setError("New passwords must match.");
+      return;
+    }
+    const ok = await action(
+      "/account/password-otp",
+      { recoveryToken, newPassword: nextPw },
+      "PUT",
+    );
+    if (ok) {
+      form.reset();
+      setRecoveryToken("");
+      setOtpSent(false);
+      setOtpCode("");
+    }
+  }
+
   if (!remote.data) return <ClinicalLoading error={remote.error} retry={remote.reload} />;
   const d = remote.data;
+  const stepTwoActive = Boolean(recoveryToken);
+
   const card = (
     <section className="surface space-y-5 p-6">
       {embedded ? (
         <div className="border-b border-border pb-4">
           <h2 className="text-lg font-semibold text-foreground">Account Security</h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            Update your password and manage your account security.
+            Verify your email with a 6-digit code before creating a new password.
           </p>
         </div>
       ) : (
@@ -445,61 +526,179 @@ export function AccountSecurityPanel({ embedded = false }: { embedded?: boolean 
           {message}
         </p>
       )}
-      <form
-        className="max-w-md space-y-4"
-        onSubmit={(e) => {
-          e.preventDefault();
-          const form = e.currentTarget;
-          const f = new FormData(form);
-          const currentPw = String(f.get("currentPassword") ?? "");
-          const nextPw = String(f.get("newPassword") ?? "");
-          const pwCheck = validatePassword(nextPw, 12);
-          if (!pwCheck.ok) {
-            setError(pwCheck.error);
-            return;
-          }
-          if (nextPw === currentPw) {
-            setError("New password must be different from the current password.");
-            return;
-          }
-          if (nextPw !== String(f.get("confirm") ?? "")) {
-            setError("New passwords must match.");
-            return;
-          }
-          void action(
-            "/account/password",
-            { currentPassword: currentPw, newPassword: nextPw },
-            "PUT",
-          ).then((ok) => {
-            if (ok) form.reset();
-          });
-        }}
-      >
-        <Field
-          required
-          label="Current password"
-          type="password"
-          name="currentPassword"
-          autoComplete="current-password"
-        />
-        <Field
-          required
-          minLength={12}
-          maxLength={72}
-          label="New password"
-          type="password"
-          name="newPassword"
-          autoComplete="new-password"
-        />
-        <Field
-          required
-          label="Confirm new password"
-          type="password"
-          name="confirm"
-          autoComplete="new-password"
-        />
-        <Btn disabled={busy}>Change password</Btn>
-      </form>
+      {embedded ? (
+        <div className="max-w-md space-y-5">
+          <ol className="grid grid-cols-2 gap-2" aria-label="Password update steps">
+            <li
+              className={`rounded-xl border px-3 py-2 text-xs font-semibold ${
+                !stepTwoActive
+                  ? "border-primary bg-primary-soft text-primary"
+                  : "border-success/30 bg-success-soft/60 text-success"
+              }`}
+            >
+              Step 1 — Verify your email
+            </li>
+            <li
+              className={`rounded-xl border px-3 py-2 text-xs font-semibold ${
+                stepTwoActive
+                  ? "border-primary bg-primary-soft text-primary"
+                  : "border-border bg-muted/40 text-muted-foreground"
+              }`}
+            >
+              Step 2 — Create a new password
+            </li>
+          </ol>
+
+          {!stepTwoActive ? (
+            <div className="space-y-4">
+              <div className="rounded-xl border border-border bg-muted/35 p-4 text-sm">
+                <p className="font-medium text-foreground">Step 1 — Verify your email</p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Send a 6-digit verification code to{" "}
+                  <span className="font-semibold text-foreground">{d.profile.email}</span> to
+                  unlock password creation.
+                </p>
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <Btn
+                    type="button"
+                    variant={otpSent ? "secondary" : "primary"}
+                    disabled={busy}
+                    onClick={() => void sendVerificationCode()}
+                  >
+                    {otpSent ? "Resend 6-digit code" : "Send 6-digit verification code"}
+                  </Btn>
+                  {!otpSent && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOtpSent(true);
+                        setError("");
+                      }}
+                      className="text-xs font-medium text-primary hover:underline"
+                    >
+                      Already have a code?
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {otpSent && (
+                <form className="space-y-4" onSubmit={(e) => void verifySixDigitCode(e)}>
+                  <Field
+                    required
+                    label="6-digit verification code"
+                    name="otpCode"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    maxLength={6}
+                    placeholder="Enter 6-digit code"
+                    value={otpCode}
+                    onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                  />
+                  <Btn disabled={busy}>
+                    {busy ? "Verifying…" : "Verify code"}
+                  </Btn>
+                </form>
+              )}
+            </div>
+          ) : (
+            <form className="space-y-4" onSubmit={(e) => void submitNewOtpPassword(e)}>
+              <div className="rounded-xl border border-success/30 bg-success-soft/50 px-3.5 py-2.5 text-xs font-medium text-success">
+                Step 2 — Create a new password for {d.profile.email}
+              </div>
+              <Field
+                required
+                minLength={12}
+                maxLength={72}
+                label="New password"
+                type="password"
+                name="newPassword"
+                autoComplete="new-password"
+              />
+              <Field
+                required
+                label="Confirm new password"
+                type="password"
+                name="confirm"
+                autoComplete="new-password"
+              />
+              <div className="flex flex-wrap gap-2">
+                <Btn disabled={busy}>
+                  {busy ? "Updating…" : "Create new password"}
+                </Btn>
+                <Btn
+                  type="button"
+                  variant="secondary"
+                  disabled={busy}
+                  onClick={() => {
+                    setRecoveryToken("");
+                    setError("");
+                    setMessage("");
+                  }}
+                >
+                  Back to Step 1
+                </Btn>
+              </div>
+            </form>
+          )}
+        </div>
+      ) : (
+        <form
+          className="max-w-md space-y-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const form = e.currentTarget;
+            const f = new FormData(form);
+            const currentPw = String(f.get("currentPassword") ?? "");
+            const nextPw = String(f.get("newPassword") ?? "");
+            const pwCheck = validatePassword(nextPw, 12);
+            if (!pwCheck.ok) {
+              setError(pwCheck.error);
+              return;
+            }
+            if (nextPw === currentPw) {
+              setError("New password must be different from the current password.");
+              return;
+            }
+            if (nextPw !== String(f.get("confirm") ?? "")) {
+              setError("New passwords must match.");
+              return;
+            }
+            void action(
+              "/account/password",
+              { currentPassword: currentPw, newPassword: nextPw },
+              "PUT",
+            ).then((ok) => {
+              if (ok) form.reset();
+            });
+          }}
+        >
+          <Field
+            required
+            label="Current password"
+            type="password"
+            name="currentPassword"
+            autoComplete="current-password"
+          />
+          <Field
+            required
+            minLength={12}
+            maxLength={72}
+            label="New password"
+            type="password"
+            name="newPassword"
+            autoComplete="new-password"
+          />
+          <Field
+            required
+            label="Confirm new password"
+            type="password"
+            name="confirm"
+            autoComplete="new-password"
+          />
+          <Btn disabled={busy}>Change password</Btn>
+        </form>
+      )}
     </section>
   );
 

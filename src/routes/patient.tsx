@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ClinicSwitcher, useClinicContext } from "@/providers/clinic-provider";
+import { useClinicContext } from "@/providers/clinic-provider";
 import { useAuth } from "@/providers/auth-provider";
 import { ProtectedRoute } from "@/components/protected-route";
 import { logout } from "@/services/auth";
@@ -7,9 +7,9 @@ import { runAction } from "@/services/queue";
 import { createFileRoute, Link, Outlet, useLocation } from "@tanstack/react-router";
 import { LogOut, ShieldCheck } from "lucide-react";
 import { NotificationCenter } from "@/components/notification-center";
-import { QueueBoundary } from "@/components/queue-feedback";
 import { prefetchClinicalData } from "@/components/clinical";
 import { Logo } from "@/components/qc";
+import { formatTime12h } from "@/domain/date-format";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -37,13 +37,6 @@ import {
 
 export const Route = createFileRoute("/patient")({ component: PatientLayout });
 
-const primaryNavLinks = [
-  { to: "/patient/dashboard", label: "Home", prefetch: "/patient/summary" },
-  { to: "/patient/appointments", label: "Appointments", prefetch: "/patient/appointments" },
-] as const;
-
-const QUEUE_BOUNDARY_PATHS = new Set(["/patient/dashboard"]);
-
 function initialsOf(name?: string) {
   const parts = (name ?? "").trim().split(/\s+/).filter(Boolean);
   if (!parts.length) return "PT";
@@ -52,81 +45,103 @@ function initialsOf(name?: string) {
     : (parts[0]![0]! + parts[parts.length - 1]![0]!).toUpperCase();
 }
 
-
 type HelpTopic = "contact" | "faqs" | "privacy" | "terms";
 
 function PatientFooter() {
-  const { clinics, selected } = useClinicContext();
-  const activeClinic = clinics.find((c) => c.id === selected) ?? clinics[0];
+  const { pathname } = useLocation();
+  const { clinics } = useClinicContext();
   const [helpTopic, setHelpTopic] = useState<HelpTopic | null>(null);
 
-  const clinicName = activeClinic?.name || "Neuro Medical Clinic";
-  const rawAddress = activeClinic?.address?.trim() ?? "";
-  const clinicAddress =
-    !rawAddress || rawAddress.includes("Opposite State Life Building")
-      ? "Ground Floor, Mall Road Saddar, Rawalpindi."
-      : rawAddress;
-  const clinicPhone = "+92 42 3500 1200";
-  const clinicEmail = "clinicneurology4@gmail.com";
-  const mapsQuery = encodeURIComponent([clinicName, clinicAddress].filter(Boolean).join(", "));
+  const normalizedPath = pathname.replace(/\/$/, "") || "/patient/dashboard";
+  const onDashboard =
+    normalizedPath === "/patient/dashboard" ||
+    normalizedPath === "/patient" ||
+    normalizedPath === "/patient/appointments";
+
+  const neuroClinic =
+    clinics.find((c) => c.name.toLowerCase().includes("neuro medical clinic")) ?? clinics[0];
+  const openingLabel = neuroClinic?.openingTime ? formatTime12h(neuroClinic.openingTime) : "9:00 AM";
+  const closingLabel = neuroClinic?.closingTime ? formatTime12h(neuroClinic.closingTime) : "8:00 PM";
+  const clinicHoursLine = `Monday – Saturday: ${openingLabel} – ${closingLabel}`;
+
   const drUmarMapsUrl =
     "https://www.google.com/maps/place/Dr.+Umar+Zafar+%7C+Neuro+Medical+Clinic/@33.5954252,73.0497297,17z/data=!4m7!3m6!1s0x38df958b4b5b0c57:0xd7b883c9ed34ae9b!8m2!3d33.5954252!4d73.0497297!10e1!16s%2Fg%2F11h80p7mjy?entry=ttu";
-  const directionsUrl =
-    activeClinic?.id === "northstar" || !activeClinic?.address
-      ? drUmarMapsUrl
-      : `https://www.google.com/maps/search/?api=1&query=${mapsQuery}`;
+
+  const scrollToAppointments = (e: React.MouseEvent<HTMLAnchorElement>) => {
+    if (!onDashboard || typeof document === "undefined") return;
+    const target = document.getElementById("your-appointments");
+    if (target) {
+      e.preventDefault();
+      target.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  };
+
+  const scrollToTop = (e: React.MouseEvent<HTMLAnchorElement>) => {
+    if (!onDashboard || typeof window === "undefined") return;
+    e.preventDefault();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
 
   return (
     <>
       <footer className="mt-14 bg-[#0d4633] text-emerald-50/90 print:hidden">
         <div className="mx-auto max-w-6xl px-5 py-10">
           <div className="grid gap-8 sm:grid-cols-2 lg:grid-cols-[1.5fr_1fr_1fr]">
-            {/* Column 1: Clinic Contact Info */}
-            <div className="min-w-0 space-y-2.5 text-sm">
-              <div className="flex items-center gap-2.5">
-                <span className="text-[15px] font-bold tracking-tight text-white">
-                  {clinicName}
-                </span>
-              </div>
-              <div className="space-y-1 pt-1 text-xs leading-relaxed text-emerald-100/80">
-                <p className="font-medium text-emerald-200">
+            {/* Column 1: App Brand, Doctor & Single Clinic Contact Info */}
+            <div className="min-w-0 space-y-3 text-sm">
+              <div className="space-y-1">
+                <p className="text-[15px] font-bold tracking-tight text-white">
+                  Neuro Spine Care Center
+                </p>
+                <p className="text-xs font-medium text-emerald-200">
                   Dr. Umar Zafar Ali — Neurophysician &amp; Neurologist (MBBS, FCPS Neurology)
                 </p>
-                <p className="break-words">{clinicAddress}</p>
-                <p className="space-x-3">
-                  <span>
-                    Mobile:{" "}
-                    <a
-                      href="tel:+924235001200"
-                      className="hover:text-white hover:underline"
-                    >
-                      {clinicPhone}
-                    </a>
-                  </span>
+              </div>
+
+              <div className="space-y-1 text-xs leading-relaxed text-emerald-100/80">
+                <p className="font-bold text-white">Neuro Medical Clinic</p>
+                <p className="break-words">Ground Floor, Mall Road Saddar, Rawalpindi.</p>
+                <p>
+                  Mobile:{" "}
+                  <a href="tel:+924235001200" className="hover:text-white hover:underline">
+                    +92 42 3500 1200
+                  </a>
                 </p>
-                <p className="space-x-3">
-                  <span>
-                    WhatsApp:{" "}
-                    <a
-                      href="https://wa.me/923333311042"
-                      target="_blank"
-                      rel="noreferrer"
-                      className="hover:text-white hover:underline"
-                    >
-                      +92 333 331 1042
-                    </a>
-                  </span>
+                <p>
+                  WhatsApp:{" "}
+                  <a
+                    href="https://wa.me/923333311042"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="hover:text-white hover:underline"
+                  >
+                    +92 333 331 1042
+                  </a>
                 </p>
                 <p>
                   Email:{" "}
-                  <a href={`mailto:${clinicEmail}`} className="hover:text-white hover:underline">
-                    {clinicEmail}
+                  <a
+                    href="mailto:clinicneurology4@gmail.com"
+                    className="hover:text-white hover:underline"
+                  >
+                    clinicneurology4@gmail.com
                   </a>
                 </p>
               </div>
+
+              <div className="space-y-0.5 text-xs leading-relaxed text-emerald-100/80">
+                <p className="font-bold text-white">Neuro Spine Care Center - Main</p>
+                <p>
+                  Contact:{" "}
+                  <a href="tel:+924235001200" className="hover:text-white hover:underline">
+                    +92 42 3500 1200
+                  </a>
+                </p>
+              </div>
+
               <p className="flex flex-wrap gap-4 pt-1 text-xs font-medium">
                 <a
-                  href={directionsUrl}
+                  href={drUmarMapsUrl}
                   target="_blank"
                   rel="noreferrer"
                   className="text-emerald-200 underline-offset-4 hover:text-white hover:underline"
@@ -151,12 +166,21 @@ function PatientFooter() {
               </h2>
               <ul className="space-y-2 text-xs">
                 <li>
-                  <Link to="/patient/dashboard" className="text-emerald-100/80 hover:text-white">
+                  <Link
+                    to="/patient/dashboard"
+                    onClick={scrollToTop}
+                    className="text-emerald-100/80 hover:text-white"
+                  >
                     Patient Home
                   </Link>
                 </li>
                 <li>
-                  <Link to="/patient/appointments" className="text-emerald-100/80 hover:text-white">
+                  <Link
+                    to="/patient/dashboard"
+                    hash="your-appointments"
+                    onClick={scrollToAppointments}
+                    className="text-emerald-100/80 hover:text-white"
+                  >
                     Appointments &amp; Booking
                   </Link>
                 </li>
@@ -168,12 +192,13 @@ function PatientFooter() {
               </ul>
             </div>
 
-            {/* Column 3: Support & Legal */}
+            {/* Column 3: Support & Hours */}
             <div className="min-w-0 space-y-3">
               <h2 className="text-[11px] font-semibold uppercase tracking-[0.1em] text-emerald-200/75">
-                Support &amp; Legal
+                Support &amp; Hours
               </h2>
               <ul className="space-y-2 text-xs">
+                <li className="text-emerald-100/90">{clinicHoursLine}</li>
                 <li>
                   <button
                     type="button"
@@ -205,8 +230,9 @@ function PatientFooter() {
             </div>
           </div>
 
-          <div className="mt-8 border-t border-emerald-800/60 pt-5 text-xs text-emerald-200/70">
-            &copy; {new Date().getFullYear()} {clinicName}. All rights reserved.
+          <div className="mt-8 flex flex-wrap items-center justify-between gap-2 border-t border-emerald-800/60 pt-5 text-xs text-emerald-200/70">
+            <span>&copy; {new Date().getFullYear()} Neuro Spine Care Center. All rights reserved.</span>
+            <span>Simple Patient Portal</span>
           </div>
         </div>
       </footer>
@@ -223,18 +249,18 @@ function PatientFooter() {
                   : "Clinic Contact Information"}
           </DialogTitle>
           <DialogDescription>
-            {clinicName} — Dr. Umar Zafar Ali
+            Neuro Medical Clinic — Dr. Umar Zafar Ali
           </DialogDescription>
           <div className="space-y-3 text-sm text-muted-foreground">
             {helpTopic === "faqs" && (
               <>
                 <p>
-                  Book appointments from the Appointments tab using your preferred clinic center,
-                  date, and available time slot.
+                  Book appointments using the Book Appointment button on your Patient Home page by
+                  choosing your preferred clinic center, date, and available time slot.
                 </p>
                 <p>
-                  Your live queue token and completed visit prescription PDFs are available directly
-                  on your Patient Home page.
+                  All upcoming appointments, past visits, and prescription PDFs are available directly
+                  inside Your Appointments on your Patient Home page.
                 </p>
               </>
             )}
@@ -252,7 +278,7 @@ function PatientFooter() {
             )}
             {helpTopic === "contact" && (
               <p>
-                Call {clinicPhone} or email {clinicEmail} for clinic assistance.
+                Call +92 42 3500 1200 or email clinicneurology4@gmail.com for clinic assistance.
               </p>
             )}
           </div>
@@ -276,9 +302,10 @@ function PatientLayoutContent() {
   useClinicContext();
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
   const normalizedPath = pathname.replace(/\/$/, "") || "/patient/dashboard";
-  const needsQueueBoundary = QUEUE_BOUNDARY_PATHS.has(normalizedPath);
   const isHomePage =
-    normalizedPath === "/patient/dashboard" || normalizedPath === "/patient";
+    normalizedPath === "/patient/dashboard" ||
+    normalizedPath === "/patient" ||
+    normalizedPath === "/patient/appointments";
 
   useEffect(() => {
     if (!isHomePage) return;
@@ -287,57 +314,17 @@ function PatientLayoutContent() {
     prefetchClinicalData("/patient/visits");
   }, [isHomePage]);
 
-  const prefetchNav = (to: string, prefetchPath: string) => {
-    if (to === "/patient/appointments") {
-      prefetchClinicalData("/patient/appointments");
-      prefetchClinicalData("/patient/profile");
-      return;
-    }
-    if (to === "/patient/dashboard") {
-      prefetchClinicalData("/patient/summary");
-      prefetchClinicalData("/patient/appointments");
-      prefetchClinicalData("/patient/visits");
-      return;
-    }
-    if (prefetchPath) prefetchClinicalData(prefetchPath);
-  };
-
   return (
     <div className="flex min-h-screen flex-col overflow-x-clip bg-background">
-      {/* Single Primary Navigation Bar */}
+      {/* Single Primary Navigation Bar (Logo left; Notifications & Profile right) */}
       <header className="sticky top-0 z-30 border-b border-border bg-card/95 backdrop-blur print:hidden">
         <div className="mx-auto max-w-6xl px-4 sm:px-6">
           <div className="flex h-16 items-center justify-between gap-2 sm:h-[72px] sm:gap-4">
             <Link to="/patient/dashboard" className="min-w-0 shrink">
-              <Logo subtitle="Patient Portal" />
+              <Logo />
             </Link>
 
-            <nav
-              aria-label="Main navigation"
-              className="flex shrink-0 items-center gap-1 rounded-xl border border-border/80 bg-muted/60 p-1"
-            >
-              {primaryNavLinks.map((l) => (
-                <Link
-                  key={l.to}
-                  to={l.to}
-                  onMouseEnter={() => prefetchNav(l.to, l.prefetch)}
-                  onFocus={() => prefetchNav(l.to, l.prefetch)}
-                  className="shrink-0 whitespace-nowrap rounded-lg border border-transparent px-3 py-1.5 text-xs font-semibold text-muted-foreground transition hover:text-foreground sm:px-4 sm:py-2 sm:text-sm"
-                  activeProps={{
-                    className:
-                      "!border-primary/25 !bg-primary-soft !text-primary font-semibold",
-                  }}
-                >
-                  {l.label}
-                </Link>
-              ))}
-            </nav>
-
             <div className="flex shrink-0 items-center gap-2 sm:gap-2.5">
-              <div className="hidden max-w-48 md:block md:max-w-56">
-                <ClinicSwitcher />
-              </div>
-
               <NotificationCenter />
 
               <DropdownMenu modal={false}>
@@ -384,11 +371,6 @@ function PatientLayoutContent() {
               </DropdownMenu>
             </div>
           </div>
-
-          {/* Mobile Clinic Selector inside the same single header */}
-          <div className="pb-3 md:hidden">
-            <ClinicSwitcher />
-          </div>
         </div>
       </header>
 
@@ -417,13 +399,7 @@ function PatientLayoutContent() {
         tabIndex={-1}
         className="mx-auto w-full min-w-0 min-h-[calc(100dvh-14rem)] max-w-6xl flex-1 px-4 py-6 sm:px-6 sm:py-8"
       >
-        {needsQueueBoundary ? (
-          <QueueBoundary kind={pathname.includes("history") ? "list" : "hero"}>
-            <Outlet />
-          </QueueBoundary>
-        ) : (
-          <Outlet />
-        )}
+        <Outlet />
       </main>
 
       {isHomePage && <PatientFooter />}

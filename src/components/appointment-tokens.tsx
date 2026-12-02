@@ -59,10 +59,12 @@ export function AppointmentStatusBadge({ status }: { status: string }) {
 export function TokenActions({
   token,
   appointmentStatus,
+  allowGiveUp = true,
   onChanged,
 }: {
   token: { id: string; tokenCode: string; status: string };
   appointmentStatus?: string;
+  allowGiveUp?: boolean;
   onChanged?: () => void;
 }) {
   const [busy, setBusy] = useState(false),
@@ -97,7 +99,7 @@ export function TokenActions({
         >
           Download token PDF
         </a>
-        {canGiveUp && (
+        {allowGiveUp && canGiveUp && (
           <ConfirmAction
             title="Give up this token?"
             description="Your place in this appointment queue will be released."
