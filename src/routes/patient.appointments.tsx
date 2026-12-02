@@ -1,6 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { Dashboard } from "./patient.dashboard";
+import { PatientDashboardView } from "@/components/patient-home";
 
-export const Route = createFileRoute("/patient/appointments")({ component: Dashboard });
+export const Route = createFileRoute("/patient/appointments")({
+  component: () => <PatientDashboardView />,
+});
 
-export const Appointments = Dashboard;
+export const Appointments = PatientDashboardView;
