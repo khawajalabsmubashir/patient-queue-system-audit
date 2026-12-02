@@ -78,6 +78,13 @@ export class SupabaseRecoveryOtp implements RecoveryOtpService {
     });
     if (!r.ok) {
       console.error("QueueCare Supabase recovery OTP send failed", r.status);
+      if (r.status === 429) {
+        throw new ApiError(
+          429,
+          "EMAIL_RATE_LIMIT",
+          "Email sending limit reached. Please wait or configure Custom SMTP in Supabase Authentication settings.",
+        );
+      }
       throw new ApiError(
         502,
         "EMAIL_DELIVERY_FAILED",

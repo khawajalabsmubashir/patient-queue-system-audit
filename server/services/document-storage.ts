@@ -21,13 +21,17 @@ function supabaseConfig() {
   return { baseUrl: rawUrl.replace(/\/+$/, ""), key };
 }
 
+function isLegacyJwt(key: string): boolean {
+  return !key.startsWith("sb_secret_") && key.split(".").length === 3;
+}
+
 function supabaseStorageHeaders(
   key: string,
+  includeBearer: boolean,
   extra?: Record<string, string>,
 ): Record<string, string> {
   const headers: Record<string, string> = { apikey: key, ...extra };
-  // New sb_secret_ keys are not JWTs; sending them in Authorization: Bearer causes 401 errors.
-  if (!key.startsWith("sb_secret_") && key.split(".").length === 3) {
+  if (includeBearer || isLegacyJwt(key)) {
     headers["Authorization"] = "Bearer " + key;
   }
   return headers;
@@ -40,36 +44,89 @@ function resolveStorageUrl(baseUrl: string, rawPath: string): string {
   return baseUrl + "/storage/v1" + normalized;
 }
 
+function safeStorageDetail(raw: string): string {
+  try {
+    const parsed = JSON.parse(raw) as { message?: string; error?: string };
+    const text = (parsed.message || parsed.error || "").replace(/https?:\/\/\S+/gi, "").trim();
+    return text ? text.slice(0, 120) : "";
+  } catch {
+    return "";
+  }
+}
+
 export class SupabaseDocumentStorage implements DocumentStorage {
   private bucketReady: Promise<void> | null = null;
 
-  private async ensureBucket(): Promise<void> {
-    if (this.bucketReady) return this.bucketReady;
+  private async ensureBucket(forceBearer = false): Promise<void> {
+    if (this.bucketReady && !forceBearer) return this.bucketReady;
     const { baseUrl, key } = supabaseConfig();
-    this.bucketReady = (async () => {
-      const r = await fetch(baseUrl + "/storage/v1/bucket", {
-        method: "POST",
+
+    const run = async () => {
+      const checkRes = await fetch(baseUrl + "/storage/v1/bucket/" + medicalBucket, {
+        method: "GET",
         signal: AbortSignal.timeout(15000),
-        headers: supabaseStorageHeaders(key, { "Content-Type": "application/json" }),
-        body: JSON.stringify({
+        headers: supabaseStorageHeaders(key, forceBearer),
+      });
+      if (checkRes.ok) return;
+
+      if ((checkRes.status === 401 || checkRes.status === 403) && !forceBearer && !isLegacyJwt(key)) {
+        return this.ensureBucket(true);
+      }
+
+      const createWithOptions = async (payload: Record<string, unknown>, bearer: boolean) =>
+        fetch(baseUrl + "/storage/v1/bucket", {
+          method: "POST",
+          signal: AbortSignal.timeout(15000),
+          headers: supabaseStorageHeaders(key, bearer, { "Content-Type": "application/json" }),
+          body: JSON.stringify(payload),
+        });
+
+      let r = await createWithOptions(
+        {
           id: medicalBucket,
           name: medicalBucket,
           public: false,
           file_size_limit: 10485760,
           allowed_mime_types: ["application/pdf", "image/jpeg", "image/png"],
-        }),
-      });
+        },
+        forceBearer,
+      );
+
+      if ((r.status === 401 || r.status === 403) && !forceBearer && !isLegacyJwt(key)) {
+        r = await createWithOptions(
+          {
+            id: medicalBucket,
+            name: medicalBucket,
+            public: false,
+            file_size_limit: 10485760,
+            allowed_mime_types: ["application/pdf", "image/jpeg", "image/png"],
+          },
+          true,
+        );
+      }
+
+      if (r.status === 400 || r.status === 422) {
+        r = await createWithOptions({ id: medicalBucket, name: medicalBucket, public: false }, forceBearer);
+      }
+
       if (!r.ok && r.status !== 409) {
         this.bucketReady = null;
-        console.error("QueueCare storage bucket setup error", r.status);
+        const detail = safeStorageDetail(await r.text().catch(() => ""));
+        console.error("QueueCare storage bucket setup error", r.status, detail);
         throw new ApiError(
           502,
           "STORAGE_ERROR",
-          "Unable to access private document storage. Please try again.",
+          `Unable to access private document storage (bucket HTTP ${r.status}${detail ? `: ${detail}` : ""}). Please try again.`,
         );
       }
-    })();
-    return this.bucketReady;
+    };
+
+    const p = run().catch((err) => {
+      this.bucketReady = null;
+      throw err;
+    });
+    this.bucketReady = p;
+    return p;
   }
 
   private async request(
@@ -78,6 +135,7 @@ export class SupabaseDocumentStorage implements DocumentStorage {
     body?: unknown,
     extraHeaders?: Record<string, string>,
     retryMissingBucket = true,
+    forceBearer = false,
   ): Promise<Response> {
     const { baseUrl, key } = supabaseConfig();
     let r: Response;
@@ -85,7 +143,7 @@ export class SupabaseDocumentStorage implements DocumentStorage {
       r = await fetch(baseUrl + "/storage/v1/" + path, {
         method,
         signal: AbortSignal.timeout(30000),
-        headers: supabaseStorageHeaders(key, {
+        headers: supabaseStorageHeaders(key, forceBearer, {
           ...(body === undefined ? {} : { "Content-Type": "application/json" }),
           ...extraHeaders,
         }),
@@ -95,24 +153,29 @@ export class SupabaseDocumentStorage implements DocumentStorage {
       throw new ApiError(
         502,
         "STORAGE_ERROR",
-        "Unable to access private document storage. Please try again.",
+        "Unable to access private document storage (network unreachable). Please try again.",
       );
     }
+
     if (!r.ok) {
-      const detail = await r.text().catch(() => "");
+      const rawDetail = await r.text().catch(() => "");
+      if ((r.status === 401 || r.status === 403) && !forceBearer && !isLegacyJwt(key)) {
+        return this.request(path, method, body, extraHeaders, retryMissingBucket, true);
+      }
       if (
         retryMissingBucket &&
         (r.status === 400 || r.status === 404) &&
-        (/bucket/i.test(detail) || /not found/i.test(detail))
+        (/bucket/i.test(rawDetail) || (r.status === 404 && !/object/i.test(rawDetail)))
       ) {
-        await this.ensureBucket();
-        return this.request(path, method, body, extraHeaders, false);
+        await this.ensureBucket(forceBearer);
+        return this.request(path, method, body, extraHeaders, false, forceBearer);
       }
-      console.error("QueueCare storage error", r.status, path);
+      const detail = safeStorageDetail(rawDetail);
+      console.error("QueueCare storage error", r.status, path, detail);
       throw new ApiError(
         502,
         "STORAGE_ERROR",
-        "Unable to access private document storage. Please try again.",
+        `Unable to access private document storage (HTTP ${r.status}${detail ? `: ${detail}` : ""}). Please try again.`,
       );
     }
     return r;
@@ -121,15 +184,13 @@ export class SupabaseDocumentStorage implements DocumentStorage {
   async uploadUrl(path: string) {
     const { baseUrl } = supabaseConfig();
     const r = (await (
-      await this.request("object/upload/sign/" + medicalBucket + "/" + path, "POST", {}, {
-        "x-upsert": "true",
-      })
+      await this.request("object/upload/sign/" + medicalBucket + "/" + path, "POST", {})
     ).json()) as { url?: string };
     if (!r.url) {
       throw new ApiError(
         502,
         "STORAGE_ERROR",
-        "Unable to access private document storage. Please try again.",
+        "Unable to access private document storage (missing upload URL). Please try again.",
       );
     }
     return resolveStorageUrl(baseUrl, r.url);
@@ -157,7 +218,7 @@ export class SupabaseDocumentStorage implements DocumentStorage {
       throw new ApiError(
         502,
         "STORAGE_ERROR",
-        "Unable to access private document storage. Please try again.",
+        "Unable to access private document storage (missing signed URL). Please try again.",
       );
     }
     return resolveStorageUrl(baseUrl, signed);

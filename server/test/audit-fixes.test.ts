@@ -289,6 +289,9 @@ test("document storage supports sb_secret_ keys and auto-creates missing bucket 
       }
       return new Response(JSON.stringify({ url: "/object/upload/sign/queuecare-medical/file.pdf?token=abc" }), { status: 200 });
     }
+    if (String(input).endsWith("/storage/v1/bucket/queuecare-medical")) {
+      return new Response(JSON.stringify({ error: "Bucket not found" }), { status: 404 });
+    }
     if (String(input).endsWith("/storage/v1/bucket")) {
       return new Response(JSON.stringify({ name: "queuecare-medical" }), { status: 200 });
     }
@@ -299,10 +302,11 @@ test("document storage supports sb_secret_ keys and auto-creates missing bucket 
     const storage = new SupabaseDocumentStorage();
     const uploadUrl = await storage.uploadUrl("appointments/a1/f1");
     assert.equal(uploadUrl, "https://example.supabase.co/storage/v1/object/upload/sign/queuecare-medical/file.pdf?token=abc");
-    assert.equal(calls.length, 3);
+    assert.equal(calls.length, 4);
     assert.equal(calls[0]!.apikey, "sb_secret_test_key_12345");
     assert.equal(calls[0]!.auth, undefined);
-    assert.ok(calls[1]!.url.endsWith("/storage/v1/bucket"));
+    assert.ok(calls[1]!.url.endsWith("/storage/v1/bucket/queuecare-medical"));
+    assert.ok(calls[2]!.url.endsWith("/storage/v1/bucket"));
   } finally {
     globalThis.fetch = prevFetch;
     if (prevUrl === undefined) delete process.env["SUPABASE_URL"];
