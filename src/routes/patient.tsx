@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type MouseEvent } from "react";
 import { useClinicContext } from "@/providers/clinic-provider";
 import { useAuth } from "@/providers/auth-provider";
 import { ProtectedRoute } from "@/components/protected-route";
@@ -67,7 +67,7 @@ function PatientFooter() {
   const drUmarMapsUrl =
     "https://www.google.com/maps/place/Dr.+Umar+Zafar+%7C+Neuro+Medical+Clinic/@33.5954252,73.0497297,17z/data=!4m7!3m6!1s0x38df958b4b5b0c57:0xd7b883c9ed34ae9b!8m2!3d33.5954252!4d73.0497297!10e1!16s%2Fg%2F11h80p7mjy?entry=ttu";
 
-  const scrollToAppointments = (e: React.MouseEvent<HTMLAnchorElement>) => {
+  const scrollToAppointments = (e: MouseEvent<HTMLAnchorElement>) => {
     if (!onDashboard || typeof document === "undefined") return;
     const target = document.getElementById("your-appointments");
     if (target) {
@@ -76,7 +76,7 @@ function PatientFooter() {
     }
   };
 
-  const scrollToTop = (e: React.MouseEvent<HTMLAnchorElement>) => {
+  const scrollToTop = (e: MouseEvent<HTMLAnchorElement>) => {
     if (!onDashboard || typeof window === "undefined") return;
     e.preventDefault();
     window.scrollTo({ top: 0, behavior: "smooth" });

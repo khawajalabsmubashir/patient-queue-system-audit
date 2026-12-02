@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import type { PrintBrandingData } from "@/types/clinical-workflow";
 import { AppointmentSlotPicker } from "@/components/appointment-slot-picker";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { api } from "@/api/client";
 import { useClinicContext } from "@/providers/clinic-provider";
 import { Btn, Field, PageHeader } from "@/components/qc";
