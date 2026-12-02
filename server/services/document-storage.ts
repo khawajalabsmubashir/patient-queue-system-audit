@@ -162,10 +162,13 @@ export class SupabaseDocumentStorage implements DocumentStorage {
       if ((r.status === 401 || r.status === 403) && !forceBearer && !isLegacyJwt(key)) {
         return this.request(path, method, body, extraHeaders, retryMissingBucket, true);
       }
+      const isMissingObject =
+        path.startsWith("object/authenticated/") && /object/i.test(rawDetail);
       if (
         retryMissingBucket &&
         (r.status === 400 || r.status === 404) &&
-        (/bucket/i.test(rawDetail) || (r.status === 404 && !/object/i.test(rawDetail)))
+        !isMissingObject &&
+        /bucket|related resource|not found|does not exist/i.test(rawDetail)
       ) {
         await this.ensureBucket(forceBearer);
         return this.request(path, method, body, extraHeaders, false, forceBearer);

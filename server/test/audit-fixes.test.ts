@@ -285,7 +285,7 @@ test("document storage supports sb_secret_ keys and auto-creates missing bucket 
     if (String(input).includes("/storage/v1/object/upload/sign/")) {
       signAttempt++;
       if (signAttempt === 1) {
-        return new Response(JSON.stringify({ statusCode: "404", error: "Bucket not found" }), { status: 400 });
+        return new Response(JSON.stringify({ statusCode: "404", error: "The related resource does not exist", message: "The related resource does not exist" }), { status: 400 });
       }
       return new Response(JSON.stringify({ url: "/object/upload/sign/queuecare-medical/file.pdf?token=abc" }), { status: 200 });
     }
