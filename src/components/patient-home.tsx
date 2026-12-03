@@ -1,5 +1,6 @@
-import { useEffect, useId, useState } from "react";
-import { Calendar, Check, ChevronRight, Download, Plus } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { Calendar, Check, ChevronRight, Download, Eye, Plus, Printer } from "lucide-react";
 import { api } from "@/api/client";
 import {
   AttachmentFields,
@@ -7,7 +8,7 @@ import {
   type SelectedAttachment,
 } from "@/components/appointment-files";
 import { AppointmentSlotPicker } from "@/components/appointment-slot-picker";
-import { AppointmentStatusBadge, TokenActions } from "@/components/appointment-tokens";
+import { AppointmentStatusBadge } from "@/components/appointment-tokens";
 import { ClinicalLoading, useClinicalData } from "@/components/clinical";
 import { SelectField } from "@/components/form-controls";
 import { Btn, Field } from "@/components/qc";
@@ -47,6 +48,27 @@ type PortalAppointmentItem =
   | { kind: "appointment"; id: string; scheduledAt: string; status: string; appointment: Appointment }
   | { kind: "visit"; id: string; scheduledAt: string; status: "completed"; visit: PatientVisit };
 
+function formatGenderLabel(g?: string) {
+  const normalized = (g ?? "").trim().toLowerCase();
+  if (normalized === "male") return "Male";
+  if (normalized === "female") return "Female";
+  if (normalized === "other") return "Other";
+  return "";
+}
+
+function formatPrescriptionLines(visit: PatientVisit): string[] {
+  const items = (visit.prescription?.items ?? []).map((m) => {
+    const namePart = [m.dosageForm, m.medicine, m.strength].filter(Boolean).join(" ");
+    const dosePart = [m.dose, m.frequency, m.duration].filter(Boolean).join(" ");
+    const notePart = m.instructions?.trim() || "";
+    const details = [dosePart, notePart].filter(Boolean).join(" · ");
+    return details ? `${namePart} — ${details}` : namePart;
+  });
+  const general = visit.prescription?.instructions?.trim();
+  if (general) items.push(general);
+  return items;
+}
+
 export function PatientDashboardView() {
   const clinicSelectId = useId();
   const today = usePatientToday();
@@ -72,22 +94,16 @@ export function PatientDashboardView() {
   const [ageValue, setAgeValue] = useState("");
   const [notes, setNotes] = useState("");
   const [files, setFiles] = useState<SelectedAttachment[]>([]);
-  const [uploading, setUploading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const [statusMessage, setStatusMessage] = useState("");
+  const [pendingUploadAppointmentId, setPendingUploadAppointmentId] = useState<string | null>(null);
+  const [pendingTokenCode, setPendingTokenCode] = useState("");
 
   const [filterMode, setFilterMode] = useState<"all" | "scheduled" | "completed">("all");
   const [showAll, setShowAll] = useState(false);
-
-  const [confirmed, setConfirmed] = useState<{
-    id: string;
-    clinicName: string;
-    token: { id: string; tokenCode: string; status: string };
-    scheduledAt: string;
-  } | null>(null);
 
   // Appointment Details Modal state
   const [detailAppointment, setDetailAppointment] = useState<Appointment | null>(null);
@@ -99,8 +115,11 @@ export function PatientDashboardView() {
   const [cancelBusy, setCancelBusy] = useState(false);
   const [downloadError, setDownloadError] = useState("");
 
-  // Standalone Visit Prescription Modal state (for walk-in visits without an appointment row)
+  // Standalone Visit Modal & Browser Prescription Modal state
   const [detailVisit, setDetailVisit] = useState<PatientVisit | null>(null);
+  const [prescriptionVisit, setPrescriptionVisit] = useState<PatientVisit | null>(null);
+  const [prescriptionLoading, setPrescriptionLoading] = useState(false);
+  const [printRootEl, setPrintRootEl] = useState<HTMLElement | null>(null);
 
   const effectiveClinicId =
     clinicId && activeClinics.some((c) => c.id === clinicId)
@@ -185,6 +204,25 @@ export function PatientDashboardView() {
     };
   }, [detailAppointment, detailAttempt]);
 
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    let el = document.getElementById("prescription-print-root");
+    let created = false;
+    if (!el) {
+      el = document.createElement("div");
+      el.id = "prescription-print-root";
+      document.body.appendChild(el);
+      created = true;
+    }
+    setPrintRootEl(el);
+    return () => {
+      document.body.classList.remove("printing-prescription");
+      if (created && el?.parentNode) {
+        el.parentNode.removeChild(el);
+      }
+    };
+  }, []);
+
   const openBookingModal = () => {
     const p = patient.data;
     const initialDob = p?.dateOfBirth ?? "";
@@ -197,13 +235,26 @@ export function PatientDashboardView() {
     setFiles([]);
     setError("");
     setConfirmDiscard(false);
-    setConfirmed(null);
+    setPendingUploadAppointmentId(null);
+    setPendingTokenCode("");
     setStatusMessage("");
     setBooking(true);
   };
 
+  const openBookingRef = useRef(openBookingModal);
+  openBookingRef.current = openBookingModal;
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onOpenBooking = () => openBookingRef.current();
+    window.addEventListener("queuecare:open-booking", onOpenBooking);
+    return () => window.removeEventListener("queuecare:open-booking", onOpenBooking);
+  }, []);
+
   const resetAndCloseBooking = () => {
     setConfirmDiscard(false);
+    setPendingUploadAppointmentId(null);
+    setPendingTokenCode("");
     setNotes("");
     setFiles([]);
     setError("");
@@ -211,6 +262,44 @@ export function PatientDashboardView() {
     setDob("");
     setAgeValue("");
     setBooking(false);
+  };
+
+  const openPrescriptionByVisitId = async (visitId: string) => {
+    setDownloadError("");
+    const cachedVisit = (visitsRemote.data ?? []).find((v) => v.id === visitId);
+    if (cachedVisit) {
+      setDetailAppointment(null);
+      setDetailVisit(null);
+      setPrescriptionVisit(cachedVisit);
+      return;
+    }
+    setPrescriptionLoading(true);
+    try {
+      const visit = await api<PatientVisit>(`/patient/visits/${encodeURIComponent(visitId)}`);
+      if (visit && visit.id) {
+        setDetailAppointment(null);
+        setDetailVisit(null);
+        setPrescriptionVisit(visit);
+        return;
+      }
+      throw Error("Prescription details are not available yet.");
+    } catch (err) {
+      setDownloadError(friendlyError(err));
+    } finally {
+      setPrescriptionLoading(false);
+    }
+  };
+
+  const handlePrintPrescription = () => {
+    if (typeof document === "undefined" || typeof window === "undefined") return;
+    document.body.classList.add("printing-prescription");
+    const cleanup = () => {
+      document.body.classList.remove("printing-prescription");
+      window.removeEventListener("afterprint", cleanup);
+    };
+    window.addEventListener("afterprint", cleanup);
+    window.print();
+    window.setTimeout(cleanup, 1000);
   };
 
   const hasUnsavedBooking = Boolean(
@@ -355,70 +444,6 @@ export function PatientDashboardView() {
         >
           {statusMessage}
         </div>
-      )}
-
-      {/* Confirmation card right after booking (NO "Give up token" button) */}
-      {confirmed && (
-        <section className="surface p-6" role="status">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <h2 className="text-base font-semibold text-foreground">Appointment confirmed</h2>
-              <p className="mt-1 text-sm text-muted-foreground">
-                {confirmed.clinicName} ·{" "}
-                <span className="tabular-nums">{formatDateTime(confirmed.scheduledAt)}</span>
-              </p>
-              <p className="tabular mt-3 text-4xl font-bold text-primary">
-                {confirmed.token.tokenCode}
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() =>
-                setDetailAppointment({
-                  id: confirmed.id,
-                  clinicId: effectiveClinicId,
-                  clinicName: confirmed.clinicName,
-                  patientId: patient.data?.id ?? "",
-                  patientName: patient.data?.fullName ?? "",
-                  scheduledAt: confirmed.scheduledAt,
-                  status: "scheduled",
-                  reason: "",
-                  token: confirmed.token,
-                })
-              }
-              className="text-sm font-semibold text-primary hover:underline"
-            >
-              View details →
-            </button>
-          </div>
-          <TokenActions
-            token={confirmed.token}
-            allowGiveUp={false}
-            onChanged={appts.reload}
-          />
-          {files.length > 0 && (
-            <div className="mt-4 space-y-3">
-              <p role="status" className="text-sm">
-                {files.every((f) => f.state === "Uploaded")
-                  ? "All supporting documents uploaded privately."
-                  : "Your appointment is confirmed. Retry any unfinished supporting documents below; do not book again."}
-              </p>
-              <AttachmentFields files={files} onChange={setFiles} disabled={uploading} />
-              <Btn
-                type="button"
-                disabled={uploading || files.every((f) => f.state === "Uploaded")}
-                onClick={() => {
-                  setUploading(true);
-                  void uploadAppointmentFiles(confirmed.id, files, progress).finally(() =>
-                    setUploading(false),
-                  );
-                }}
-              >
-                Retry unfinished uploads
-              </Btn>
-            </div>
-          )}
-        </section>
       )}
 
       {/* 2. Booking Status Card */}
@@ -768,14 +793,17 @@ export function PatientDashboardView() {
                     "Consultation completed. Prescription ready to download."}
               </p>
               {detailContext?.visitId ? (
-                <a
-                  download
-                  href={`/api/patient/visits/${encodeURIComponent(detailContext.visitId)}/prescription-pdf`}
-                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-xs font-semibold text-primary-foreground transition hover:bg-primary-hover sm:text-sm"
+                <Btn
+                  type="button"
+                  disabled={prescriptionLoading}
+                  onClick={() => void openPrescriptionByVisitId(detailContext.visitId!)}
+                  className="w-full rounded-xl py-2.5 text-xs font-semibold sm:text-sm"
                 >
-                  <Download className="size-4" aria-hidden="true" />
-                  <span>Download Your Prescription (PDF)</span>
-                </a>
+                  <Eye className="size-4" aria-hidden="true" />
+                  <span>
+                    {prescriptionLoading ? "Loading Prescription…" : "View Your Prescription"}
+                  </span>
+                </Btn>
               ) : !detailLoading ? (
                 <p className="text-xs text-muted-foreground">
                   Your prescription PDF will be available here once finalized by the clinic.
@@ -872,14 +900,18 @@ export function PatientDashboardView() {
                       .join(", ")
                   : detailVisit.patientSummary || "Consultation completed. Prescription ready to download."}
               </p>
-              <a
-                download
-                href={`/api/patient/visits/${encodeURIComponent(detailVisit.id)}/prescription-pdf`}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-xs font-semibold text-primary-foreground transition hover:bg-primary-hover sm:text-sm"
+              <Btn
+                type="button"
+                onClick={() => {
+                  const selectedVisit = detailVisit;
+                  setDetailVisit(null);
+                  setPrescriptionVisit(selectedVisit);
+                }}
+                className="w-full rounded-xl py-2.5 text-xs font-semibold sm:text-sm"
               >
-                <Download className="size-4" aria-hidden="true" />
-                <span>Download Your Prescription (PDF)</span>
-              </a>
+                <Eye className="size-4" aria-hidden="true" />
+                <span>View Your Prescription</span>
+              </Btn>
             </div>
           )}
 
@@ -888,6 +920,248 @@ export function PatientDashboardView() {
           </Btn>
         </DialogContent>
       </Dialog>
+
+      {/* MODAL 1c: BROWSER PRESCRIPTION VIEW MODAL */}
+      <Dialog
+        open={prescriptionVisit !== null}
+        onOpenChange={(open) => {
+          if (!open) setPrescriptionVisit(null);
+        }}
+      >
+        <DialogContent className="max-h-[90dvh] rounded-2xl">
+          {prescriptionVisit &&
+            (() => {
+              const visitDateLabel = formatDateOnly(prescriptionVisit.prescription.prescribedAt ?? prescriptionVisit.visitAt);
+              const genderLabel = formatGenderLabel(patient.data?.gender);
+              const ageYears = ageOnDate(patient.data?.dateOfBirth ?? null, today);
+              const patientMetaParts = [
+                [genderLabel, ageYears !== null ? `${ageYears} yrs` : ""]
+                  .filter(Boolean)
+                  .join(", "),
+                patient.data?.phone || "",
+              ].filter(Boolean);
+              const patientMeta = patientMetaParts.join(" • ");
+              const prescriptionLines = formatPrescriptionLines(prescriptionVisit);
+              const diagnosisText =
+                prescriptionVisit.diagnosis?.trim() ||
+                prescriptionVisit.patientSummary?.trim() ||
+                "Clinical consultation completed";
+              const followUpDateLabel = prescriptionVisit.followUpDate
+                ? formatDateOnly(prescriptionVisit.followUpDate)
+                : "";
+              const followUpPrefix = [followUpDateLabel, prescriptionVisit.clinicName]
+                .filter(Boolean)
+                .join(" · ");
+              const followUpNotes =
+                prescriptionVisit.followUpInstructions?.trim() ||
+                (followUpDateLabel ? "Follow-up visit recommended." : "");
+
+              return (
+                <>
+                  <div className="pr-8">
+                    <DialogTitle className="text-xl font-bold text-foreground">
+                      Prescription
+                    </DialogTitle>
+                    <DialogDescription className="mt-1 text-xs sm:text-sm">
+                      {prescriptionVisit.patientName} • {prescriptionVisit.clinicName} •{" "}
+                      {visitDateLabel}
+                    </DialogDescription>
+                  </div>
+
+                  <div className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-border bg-muted/35 px-4 py-3.5">
+                    <div className="min-w-0">
+                      <p className="text-[11px] font-bold uppercase tracking-[0.06em] text-muted-foreground">
+                        PATIENT
+                      </p>
+                      <p className="mt-1 text-sm text-foreground">
+                        <strong className="font-bold">{prescriptionVisit.patientName}</strong>
+                        {patientMeta && (
+                          <span className="text-muted-foreground"> ({patientMeta})</span>
+                        )}
+                      </p>
+                    </div>
+                    <div className="sm:text-right">
+                      <p className="text-[11px] font-bold uppercase tracking-[0.06em] text-muted-foreground">
+                        DATE
+                      </p>
+                      <p className="tabular-nums mt-1 text-sm font-bold text-foreground">
+                        {visitDateLabel}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="space-y-4 rounded-xl border border-border bg-muted/35 p-4">
+                    <div>
+                      <p className="text-[11px] font-bold uppercase tracking-[0.06em] text-muted-foreground">
+                        DIAGNOSIS
+                      </p>
+                      <p className="mt-1 text-sm font-bold text-foreground">{diagnosisText}</p>
+                    </div>
+
+                    <div>
+                      <p className="text-[11px] font-bold uppercase tracking-[0.06em] text-muted-foreground">
+                        MEDICINES &amp; INSTRUCTIONS
+                      </p>
+                      {prescriptionLines.length > 0 ? (
+                        <ol className="mt-1.5 space-y-1.5 text-sm text-foreground">
+                          {prescriptionLines.map((line, idx) => (
+                            <li key={idx}>
+                              {idx + 1}. {line}
+                            </li>
+                          ))}
+                        </ol>
+                      ) : (
+                        <p className="mt-1 text-sm text-muted-foreground">
+                          No medicines prescribed.
+                        </p>
+                      )}
+                    </div>
+
+                    {(followUpPrefix || followUpNotes) && (
+                      <div className="border-t border-border pt-3.5">
+                        <p className="text-[11px] font-bold uppercase tracking-[0.06em] text-muted-foreground">
+                          FOLLOW-UP
+                        </p>
+                        <p className="mt-1 text-sm text-foreground">
+                          {followUpPrefix}
+                          {followUpPrefix && followUpNotes ? ` — ${followUpNotes}` : followUpNotes}
+                        </p>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-end gap-2.5 pt-2 print:hidden">
+                    <a
+                      download
+                      href={`/api/patient/visits/${encodeURIComponent(prescriptionVisit.id)}/prescription-pdf`}
+                      className="inline-flex items-center justify-center gap-2 rounded-xl border border-border bg-card px-4 py-2 text-sm font-semibold text-foreground transition hover:bg-muted/60"
+                    >
+                      <Download className="size-4" aria-hidden="true" />
+                      <span>Download</span>
+                    </a>
+                    <Btn
+                      type="button"
+                      onClick={handlePrintPrescription}
+                      className="rounded-xl px-4 py-2 font-semibold"
+                    >
+                      <Printer className="size-4" aria-hidden="true" />
+                      <span>Print</span>
+                    </Btn>
+                  </div>
+                </>
+              );
+            })()}
+        </DialogContent>
+      </Dialog>
+
+      {prescriptionVisit &&
+        printRootEl &&
+        createPortal(
+          <section className="prescription-sheet space-y-5 p-6">
+            <div className="border-b border-border pb-4">
+              <p className="text-sm font-semibold text-primary">Neuro Spine Care Center</p>
+              <div className="mt-1 flex flex-wrap items-start justify-between gap-4">
+                <div>
+                  <h1 className="text-xl font-bold text-foreground">
+                    {prescriptionVisit.clinicName}
+                  </h1>
+                  {prescriptionVisit.clinicAddress && (
+                    <p className="text-xs text-muted-foreground">
+                      {prescriptionVisit.clinicAddress}
+                    </p>
+                  )}
+                  {prescriptionVisit.clinicPhone && (
+                    <p className="text-xs text-muted-foreground">
+                      {prescriptionVisit.clinicPhone}
+                    </p>
+                  )}
+                </div>
+                <div className="text-right text-xs text-foreground">
+                  <p className="font-semibold">Prescription</p>
+                  {prescriptionVisit.doctorName && <p>{prescriptionVisit.doctorName}</p>}
+                  <p>
+                    {formatDateOnly(
+                      prescriptionVisit.prescription.prescribedAt ?? prescriptionVisit.visitAt,
+                    )}
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-start justify-between gap-4 rounded-xl border border-border p-4">
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-[0.06em] text-muted-foreground">
+                  PATIENT
+                </p>
+                <p className="mt-1 text-sm font-bold text-foreground">
+                  {prescriptionVisit.patientName}
+                </p>
+              </div>
+              <div className="text-right">
+                <p className="text-[11px] font-bold uppercase tracking-[0.06em] text-muted-foreground">
+                  DATE
+                </p>
+                <p className="mt-1 text-sm font-bold text-foreground">
+                  {formatDateOnly(
+                    prescriptionVisit.prescription.prescribedAt ?? prescriptionVisit.visitAt,
+                  )}
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-4 rounded-xl border border-border p-4">
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-[0.06em] text-muted-foreground">
+                  DIAGNOSIS
+                </p>
+                <p className="mt-1 text-sm font-bold text-foreground">
+                  {prescriptionVisit.diagnosis?.trim() ||
+                    prescriptionVisit.patientSummary?.trim() ||
+                    "Clinical consultation completed"}
+                </p>
+              </div>
+
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-[0.06em] text-muted-foreground">
+                  MEDICINES &amp; INSTRUCTIONS
+                </p>
+                {formatPrescriptionLines(prescriptionVisit).length > 0 ? (
+                  <ol className="mt-1.5 space-y-1.5 text-sm text-foreground">
+                    {formatPrescriptionLines(prescriptionVisit).map((line, idx) => (
+                      <li key={idx}>
+                        {idx + 1}. {line}
+                      </li>
+                    ))}
+                  </ol>
+                ) : (
+                  <p className="mt-1 text-sm text-muted-foreground">No medicines prescribed.</p>
+                )}
+              </div>
+
+              {(prescriptionVisit.followUpDate || prescriptionVisit.followUpInstructions) && (
+                <div className="border-t border-border pt-3">
+                  <p className="text-[11px] font-bold uppercase tracking-[0.06em] text-muted-foreground">
+                    FOLLOW-UP
+                  </p>
+                  <p className="mt-1 text-sm text-foreground">
+                    {[
+                      prescriptionVisit.followUpDate
+                        ? formatDateOnly(prescriptionVisit.followUpDate)
+                        : "",
+                      prescriptionVisit.clinicName,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                    {prescriptionVisit.followUpInstructions?.trim()
+                      ? ` — ${prescriptionVisit.followUpInstructions.trim()}`
+                      : " — Follow-up visit recommended."}
+                  </p>
+                </div>
+              )}
+            </div>
+          </section>,
+          printRootEl,
+        )}
 
       {/* MODAL 2: BOOK APPOINTMENT MODAL */}
       <Dialog
@@ -977,46 +1251,54 @@ export function PatientDashboardView() {
               void (async () => {
                 if (!patient.data)
                   throw Error("Your patient profile is still loading. Please try again.");
-                await api("/patient/profile", {
-                  method: "PUT",
-                  body: {
-                    fullName: nameCheck.value,
-                    phone: patient.data.phone,
-                    dateOfBirth: submittedDob,
-                    gender: patient.data.gender || "",
-                  },
-                });
-                const booked = await api<{ id: string; token: { id: string; tokenCode: string } }>(
-                  "/patient/appointments",
-                  {
-                    method: "POST",
+                let apptId = pendingUploadAppointmentId;
+                let tokenCode = pendingTokenCode;
+                if (!apptId) {
+                  await api("/patient/profile", {
+                    method: "PUT",
                     body: {
-                      clinicId: selectedClinicId,
-                      scheduledAt,
-                      reason: "",
-                      patientNotes: notes,
+                      fullName: nameCheck.value,
+                      phone: patient.data.phone,
+                      dateOfBirth: submittedDob,
+                      gender: patient.data.gender || "",
                     },
-                  },
-                );
-                const clinicName =
-                  activeClinics.find((c) => c.id === selectedClinicId)?.name ??
-                  clinics.find((c) => c.id === selectedClinicId)?.name ??
-                  "Clinic";
-                setConfirmed({
-                  ...booked,
-                  clinicName,
-                  token: { ...booked.token, status: "waiting" },
-                  scheduledAt,
-                });
-                if (files.length) {
-                  await uploadAppointmentFiles(booked.id, files, progress);
+                  });
+                  const booked = await api<{ id: string; token: { id: string; tokenCode: string } }>(
+                    "/patient/appointments",
+                    {
+                      method: "POST",
+                      body: {
+                        clinicId: selectedClinicId,
+                        scheduledAt,
+                        reason: "",
+                        patientNotes: notes,
+                      },
+                    },
+                  );
+                  apptId = booked.id;
+                  tokenCode = booked.token?.tokenCode ?? "";
+                  patient.reload();
+                  appts.reload();
+                  summary.reload();
+                  window.dispatchEvent(new Event("queuecare:refresh"));
+                  window.dispatchEvent(new Event("queuecare:updated"));
                 }
-                patient.reload();
-                appts.reload();
-                window.dispatchEvent(new Event("queuecare:refresh"));
-                window.dispatchEvent(new Event("queuecare:updated"));
-                setBooking(false);
-                setConfirmDiscard(false);
+                let failedUploads = 0;
+                if (files.length && apptId) {
+                  failedUploads = await uploadAppointmentFiles(apptId, files, progress);
+                }
+                if (failedUploads > 0 && apptId) {
+                  setPendingUploadAppointmentId(apptId);
+                  setPendingTokenCode(tokenCode);
+                  setError(
+                    "Your appointment is booked, but one or more documents failed to upload. Retry unfinished uploads below or skip to finish.",
+                  );
+                  return;
+                }
+                resetAndCloseBooking();
+                setStatusMessage(
+                  tokenCode ? `Appointment booked · Token ${tokenCode}.` : "Appointment booked.",
+                );
               })()
                 .catch((err) => {
                   setError(friendlyError(err));
@@ -1129,25 +1411,54 @@ export function PatientDashboardView() {
             )}
 
             <div className="flex gap-2.5 pt-2">
-              <Btn
-                type="button"
-                variant="secondary"
-                disabled={busy}
-                onClick={() => {
-                  if (hasUnsavedBooking) setConfirmDiscard(true);
-                  else resetAndCloseBooking();
-                }}
-                className="flex-1 rounded-xl py-3 font-semibold"
-              >
-                Cancel
-              </Btn>
-              <Btn
-                type="submit"
-                disabled={busy || !effectiveClinicId || !patient.data}
-                className="flex-1 rounded-xl py-3 font-bold"
-              >
-                {busy ? "Booking…" : "Confirm Booking"}
-              </Btn>
+              {pendingUploadAppointmentId ? (
+                <>
+                  <Btn
+                    type="button"
+                    variant="secondary"
+                    disabled={busy}
+                    onClick={() => {
+                      const code = pendingTokenCode;
+                      resetAndCloseBooking();
+                      setStatusMessage(
+                        code ? `Appointment booked · Token ${code}.` : "Appointment booked.",
+                      );
+                    }}
+                    className="flex-1 rounded-xl py-3 font-semibold"
+                  >
+                    Skip &amp; Finish
+                  </Btn>
+                  <Btn
+                    type="submit"
+                    disabled={busy}
+                    className="flex-1 rounded-xl py-3 font-bold"
+                  >
+                    {busy ? "Uploading…" : "Retry Uploads"}
+                  </Btn>
+                </>
+              ) : (
+                <>
+                  <Btn
+                    type="button"
+                    variant="secondary"
+                    disabled={busy}
+                    onClick={() => {
+                      if (hasUnsavedBooking) setConfirmDiscard(true);
+                      else resetAndCloseBooking();
+                    }}
+                    className="flex-1 rounded-xl py-3 font-semibold"
+                  >
+                    Cancel
+                  </Btn>
+                  <Btn
+                    type="submit"
+                    disabled={busy || !effectiveClinicId || !patient.data}
+                    className="flex-1 rounded-xl py-3 font-bold"
+                  >
+                    {busy ? "Booking…" : "Confirm Booking"}
+                  </Btn>
+                </>
+              )}
             </div>
           </form>
         </DialogContent>

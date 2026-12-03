@@ -350,35 +350,29 @@ describe("Audit fixes verification", () => {
     expect(dialog).toHaveTextContent(/Are you sure you want to sign out/i);
     unmount();
 
-    // Footer IS rendered on Patient Home (/patient/dashboard)
+    // Footer IS rendered on Patient Home (/patient/dashboard) matching target layout & dark emerald branding
     mocks.pathname = "/patient/dashboard";
     render(<PatientComponent />);
     const footer = document.querySelector("footer")!;
     expect(footer).not.toBeNull();
     expect(footer.className).toContain("bg-[#0d4633]");
     expect(footer).toHaveTextContent("Neuro Spine Care Center");
-    expect(footer).toHaveTextContent("Dr. Umar Zafar Ali");
-    expect(footer).toHaveTextContent("Neuro Medical Clinic");
-    expect(footer).toHaveTextContent("Ground Floor, Mall Road Saddar, Rawalpindi.");
-    expect(footer).toHaveTextContent("+92 42 3500 1200");
-    expect(footer).toHaveTextContent("+92 333 331 1042");
-    expect(footer).toHaveTextContent("clinicneurology4@gmail.com");
+    expect(footer).toHaveTextContent("Basic Health Centre");
+    expect(footer).toHaveTextContent("+92 62 288 4120");
     expect(footer).toHaveTextContent("Neuro Spine Care Center - Main");
-    expect(footer).toHaveTextContent(/Monday – Saturday/i);
+    expect(footer).toHaveTextContent("+92 62 288 9450");
+    expect(footer).toHaveTextContent(/Monday – Saturday: 9:00 AM – 8:00 PM/i);
+    expect(footer).toHaveTextContent("Patient Desk Support Available");
+    expect(footer).toHaveTextContent("Simple Patient Portal");
     expect(footer).toHaveTextContent(/All rights reserved/i);
-    expect(within(footer).getByRole("link", { name: /Google Maps Directions Link/i })).toBeVisible();
-    expect(within(footer).getByRole("link", { name: /Dr. Umar Zafar Contact Page/i })).toBeVisible();
-    expect(within(footer).getByRole("link", { name: /Appointments & Booking/i })).toBeVisible();
+    expect(within(footer).getByRole("link", { name: /Patient Home/i })).toBeVisible();
+    expect(within(footer).getByRole("link", { name: /Book Appointment/i })).toBeVisible();
     expect(within(footer).getByRole("link", { name: /Profile & Account/i })).toHaveAttribute(
       "href",
       "/patient/profile",
     );
+    expect(within(footer).getByRole("link", { name: /Visit Prescriptions & Records/i })).toBeVisible();
     expect(within(footer).queryByRole("link", { name: /Live queue/i })).toBeNull();
-    expect(within(footer).queryByRole("link", { name: /My visits/i })).toBeNull();
-    expect(within(footer).queryByRole("link", { name: /Prescriptions/i })).toBeNull();
-    fireEvent.click(within(footer).getByRole("button", { name: "Help & FAQs" }));
-    expect(await screen.findByRole("dialog")).toHaveTextContent(/Help & FAQs/i);
-    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
   });
 
   it("Fix 7: Validation rejects oversized name/phone and SQL/script injection on Register", async () => {
@@ -1028,15 +1022,20 @@ describe("Audit fixes verification", () => {
     expect(screen.getByLabelText("Phone")).toHaveValue("03008291045");
     expect(screen.getByLabelText("Date of birth")).toHaveValue("1992-05-12");
 
-    // Embedded Account Security uses 2-step 6-digit email OTP verification
+    // Embedded Account Security matches redesigned Google Account + 2-step email OTP card
     expect(await screen.findByRole("heading", { name: "Account Security" })).toBeVisible();
-    expect(screen.getAllByText(/Step 1 — Verify your email/i).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText("Google Account:")).toBeVisible();
+    expect(screen.getByText("Not linked")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Link Google" })).toBeVisible();
+    expect(screen.getByText("Verify Email")).toBeVisible();
+    expect(screen.getByText("Create Password")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Already have a code? Enter it here" })).toBeVisible();
     expect(screen.queryByLabelText("Current password")).toBeNull();
     expect(screen.queryByRole("button", { name: /sign out other sessions/i })).toBeNull();
     expect(screen.queryByText(/doctor-recorded/i)).toBeNull();
 
     // Step 1: send & verify 6-digit OTP
-    fireEvent.click(screen.getByRole("button", { name: /Send 6-digit verification code/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Send 6-digit code" }));
     await waitFor(() =>
       expect(mocks.api).toHaveBeenCalledWith("/account/password-otp/send", {
         method: "POST",
@@ -1061,7 +1060,7 @@ describe("Audit fixes verification", () => {
     fireEvent.change(screen.getByLabelText("Confirm new password"), {
       target: { value: "NewSecurePass123!" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Save new password" }));
+    fireEvent.click(screen.getByRole("button", { name: "Create new password" }));
     await waitFor(() =>
       expect(mocks.api).toHaveBeenCalledWith("/account/password-otp", {
         method: "PUT",
@@ -1280,6 +1279,42 @@ describe("Audit fixes verification", () => {
           attachments: [],
         });
       }
+      if (path === "/patient/visits/visit-1") {
+        return Promise.resolve({
+          id: "visit-1",
+          patientId: "p1",
+          patientName: "Sara Tariq",
+          clinicId: "clinic-2",
+          clinicName: "City Medical Wing",
+          clinicAddress: "Mall Road, Rawalpindi",
+          clinicPhone: "+92 300 0000000",
+          doctorName: "Dr. Umar Zafar Ali",
+          visitAt: "2026-10-15T11:00",
+          status: "completed",
+          patientSummary: "Consultation completed.",
+          diagnosis: "Seasonal Allergic Rhinitis",
+          treatmentPlan: "",
+          followUpInstructions: "Follow-up visit recommended.",
+          followUpDate: "2026-12-07",
+          completedAt: "2026-10-15T11:30",
+          prescription: {
+            id: "rx-1",
+            prescribedAt: "2026-10-15T11:25",
+            instructions: "Steam inhalation twice daily.",
+            items: [
+              {
+                dosageForm: "Tab.",
+                medicine: "Loratadine",
+                strength: "10mg",
+                dose: "1 tab",
+                frequency: "once daily at night",
+                duration: "for 14 days",
+                instructions: "",
+              },
+            ],
+          },
+        });
+      }
       if (path === "/patient/appointments/apt-sched/cancel") {
         return Promise.resolve({ id: "apt-sched", status: "cancelled" });
       }
@@ -1311,20 +1346,35 @@ describe("Audit fixes verification", () => {
     );
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
-    // 2) Open Completed appointment details modal -> shows Visit Prescription & PDF download
+    // 2) Open Completed appointment details modal -> View Your Prescription opens browser Prescription modal with Download + Print
     fireEvent.click(screen.getByText(/CMW-002/).closest("button")!);
     const doneDialog = await screen.findByRole("dialog");
     expect(await within(doneDialog).findByText("Visit Prescription")).toBeVisible();
-    expect(doneDialog).toHaveTextContent("PDF Ready");
     expect(doneDialog).toHaveTextContent("Tab. Mecobalamin 500mcg once daily for 30 days");
-    expect(
-      within(doneDialog).getByRole("link", { name: /Download Your Prescription/i }),
-    ).toHaveAttribute("href", "/api/patient/visits/visit-1/prescription-pdf");
+    expect(within(doneDialog).queryByRole("link", { name: /Download Your Prescription/i })).toBeNull();
+    const viewRxBtn = within(doneDialog).getByRole("button", { name: /View Your Prescription/i });
+    expect(viewRxBtn).toBeVisible();
     expect(within(doneDialog).queryByRole("button", { name: "Cancel Appointment" })).toBeNull();
-    fireEvent.click(within(doneDialog).getByRole("button", { name: "Done" }));
+
+    fireEvent.click(viewRxBtn);
+    const rxDialog = await screen.findByRole("dialog");
+    expect(within(rxDialog).getByRole("heading", { name: "Prescription" })).toBeVisible();
+    expect(rxDialog).toHaveTextContent("Seasonal Allergic Rhinitis");
+    expect(rxDialog).toHaveTextContent(/Tab. Loratadine 10mg/);
+    expect(rxDialog).toHaveTextContent(/Steam inhalation twice daily./);
+    expect(rxDialog).toHaveTextContent(/Follow-up visit recommended./);
+    expect(within(rxDialog).getByRole("link", { name: /Download/i })).toHaveAttribute(
+      "href",
+      "/api/patient/visits/visit-1/prescription-pdf",
+    );
+    const printSpy = vi.spyOn(window, "print").mockImplementation(() => {});
+    fireEvent.click(within(rxDialog).getByRole("button", { name: /Print/i }));
+    expect(printSpy).toHaveBeenCalledTimes(1);
+    printSpy.mockRestore();
+    fireEvent.click(within(rxDialog).getByRole("button", { name: "Close" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
-    // 3) Book Appointment modal omits Gender & City, lists clinics in single select, submits directly
+    // 3) Book Appointment modal omits Gender & City, lists clinics in single select, closes without Appointment confirmed card
     fireEvent.click(screen.getByRole("button", { name: /Book Appointment/i }));
     const bookDialog = await screen.findByRole("dialog");
     expect(within(bookDialog).queryByLabelText(/Gender/i)).toBeNull();
@@ -1346,7 +1396,8 @@ describe("Audit fixes verification", () => {
         }),
       ),
     );
-    expect(await screen.findByRole("heading", { name: "Appointment confirmed" })).toBeVisible();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.queryByRole("heading", { name: "Appointment confirmed" })).toBeNull();
     expect(screen.queryByRole("button", { name: /Give up token/i })).toBeNull();
   });
 });

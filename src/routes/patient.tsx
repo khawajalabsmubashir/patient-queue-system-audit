@@ -9,7 +9,6 @@ import { LogOut, ShieldCheck } from "lucide-react";
 import { NotificationCenter } from "@/components/notification-center";
 import { prefetchClinicalData } from "@/components/clinical";
 import { Logo } from "@/components/qc";
-import { formatTime12h } from "@/domain/date-format";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -18,12 +17,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -45,27 +38,25 @@ function initialsOf(name?: string) {
     : (parts[0]![0]! + parts[parts.length - 1]![0]!).toUpperCase();
 }
 
-type HelpTopic = "contact" | "faqs" | "privacy" | "terms";
-
 function PatientFooter() {
   const { pathname } = useLocation();
-  const { clinics } = useClinicContext();
-  const [helpTopic, setHelpTopic] = useState<HelpTopic | null>(null);
-
   const normalizedPath = pathname.replace(/\/$/, "") || "/patient/dashboard";
   const onDashboard =
     normalizedPath === "/patient/dashboard" ||
     normalizedPath === "/patient" ||
     normalizedPath === "/patient/appointments";
 
-  const neuroClinic =
-    clinics.find((c) => c.name.toLowerCase().includes("neuro medical clinic")) ?? clinics[0];
-  const openingLabel = neuroClinic?.openingTime ? formatTime12h(neuroClinic.openingTime) : "9:00 AM";
-  const closingLabel = neuroClinic?.closingTime ? formatTime12h(neuroClinic.closingTime) : "8:00 PM";
-  const clinicHoursLine = `Monday – Saturday: ${openingLabel} – ${closingLabel}`;
+  const scrollToTop = (e: MouseEvent<HTMLAnchorElement>) => {
+    if (!onDashboard || typeof window === "undefined") return;
+    e.preventDefault();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
 
-  const drUmarMapsUrl =
-    "https://www.google.com/maps/place/Dr.+Umar+Zafar+%7C+Neuro+Medical+Clinic/@33.5954252,73.0497297,17z/data=!4m7!3m6!1s0x38df958b4b5b0c57:0xd7b883c9ed34ae9b!8m2!3d33.5954252!4d73.0497297!10e1!16s%2Fg%2F11h80p7mjy?entry=ttu";
+  const openBooking = (e: MouseEvent<HTMLAnchorElement>) => {
+    if (!onDashboard || typeof window === "undefined") return;
+    e.preventDefault();
+    window.dispatchEvent(new Event("queuecare:open-booking"));
+  };
 
   const scrollToAppointments = (e: MouseEvent<HTMLAnchorElement>) => {
     if (!onDashboard || typeof document === "undefined") return;
@@ -76,215 +67,102 @@ function PatientFooter() {
     }
   };
 
-  const scrollToTop = (e: MouseEvent<HTMLAnchorElement>) => {
-    if (!onDashboard || typeof window === "undefined") return;
-    e.preventDefault();
-    window.scrollTo({ top: 0, behavior: "smooth" });
-  };
-
   return (
-    <>
-      <footer className="mt-14 bg-[#0d4633] text-emerald-50/90 print:hidden">
-        <div className="mx-auto max-w-6xl px-5 py-10">
-          <div className="grid gap-8 sm:grid-cols-2 lg:grid-cols-[1.5fr_1fr_1fr]">
-            {/* Column 1: App Brand, Doctor & Single Clinic Contact Info */}
-            <div className="min-w-0 space-y-3 text-sm">
-              <div className="space-y-1">
-                <p className="text-[15px] font-bold tracking-tight text-white">
-                  Neuro Spine Care Center
-                </p>
-                <p className="text-xs font-medium text-emerald-200">
-                  Dr. Umar Zafar Ali — Neurophysician &amp; Neurologist (MBBS, FCPS Neurology)
-                </p>
-              </div>
-
-              <div className="space-y-1 text-xs leading-relaxed text-emerald-100/80">
-                <p className="font-bold text-white">Neuro Medical Clinic</p>
-                <p className="break-words">Ground Floor, Mall Road Saddar, Rawalpindi.</p>
-                <p>
-                  Mobile:{" "}
-                  <a href="tel:+924235001200" className="hover:text-white hover:underline">
-                    +92 42 3500 1200
-                  </a>
-                </p>
-                <p>
-                  WhatsApp:{" "}
-                  <a
-                    href="https://wa.me/923333311042"
-                    target="_blank"
-                    rel="noreferrer"
-                    className="hover:text-white hover:underline"
-                  >
-                    +92 333 331 1042
-                  </a>
-                </p>
-                <p>
-                  Email:{" "}
-                  <a
-                    href="mailto:clinicneurology4@gmail.com"
-                    className="hover:text-white hover:underline"
-                  >
-                    clinicneurology4@gmail.com
-                  </a>
-                </p>
-              </div>
-
-              <div className="space-y-0.5 text-xs leading-relaxed text-emerald-100/80">
-                <p className="font-bold text-white">Neuro Spine Care Center - Main</p>
-                <p>
-                  Contact:{" "}
-                  <a href="tel:+924235001200" className="hover:text-white hover:underline">
-                    +92 42 3500 1200
-                  </a>
-                </p>
-              </div>
-
-              <p className="flex flex-wrap gap-4 pt-1 text-xs font-medium">
+    <footer className="mt-14 bg-[#0d4633] text-emerald-50/90 print:hidden">
+      <div className="mx-auto max-w-6xl px-5 py-10">
+        <div className="grid gap-8 sm:grid-cols-2 lg:grid-cols-[1.45fr_1fr_1fr]">
+          {/* Column 1: App Brand & Clinic Contacts */}
+          <div className="min-w-0 space-y-3.5 text-sm">
+            <p className="text-[15px] font-bold tracking-tight text-white">
+              Neuro Spine Care Center
+            </p>
+            <div className="space-y-0.5 text-xs leading-relaxed text-emerald-100/80">
+              <p className="font-bold text-white">Basic Health Centre</p>
+              <p>
+                Contact:{" "}
                 <a
-                  href={drUmarMapsUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="text-emerald-200 underline-offset-4 hover:text-white hover:underline"
+                  href="tel:+92622884120"
+                  className="underline underline-offset-2 hover:text-white"
                 >
-                  Google Maps Directions Link
-                </a>
-                <a
-                  href="https://www.google.com/maps/place/Dr.+Umar+Zafar+%7C+Neuro+Medical+Clinic/@33.5954252,73.0497297,17z"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="text-emerald-200 underline-offset-4 hover:text-white hover:underline"
-                >
-                  Dr. Umar Zafar Contact Page
+                  +92 62 288 4120
                 </a>
               </p>
             </div>
-
-            {/* Column 2: Quick Links */}
-            <div className="min-w-0 space-y-3">
-              <h2 className="text-[11px] font-semibold uppercase tracking-[0.1em] text-emerald-200/75">
-                Quick Links
-              </h2>
-              <ul className="space-y-2 text-xs">
-                <li>
-                  <Link
-                    to="/patient/dashboard"
-                    onClick={scrollToTop}
-                    className="text-emerald-100/80 hover:text-white"
-                  >
-                    Patient Home
-                  </Link>
-                </li>
-                <li>
-                  <Link
-                    to="/patient/dashboard"
-                    hash="your-appointments"
-                    onClick={scrollToAppointments}
-                    className="text-emerald-100/80 hover:text-white"
-                  >
-                    Appointments &amp; Booking
-                  </Link>
-                </li>
-                <li>
-                  <Link to="/patient/profile" className="text-emerald-100/80 hover:text-white">
-                    Profile &amp; Account
-                  </Link>
-                </li>
-              </ul>
-            </div>
-
-            {/* Column 3: Support & Hours */}
-            <div className="min-w-0 space-y-3">
-              <h2 className="text-[11px] font-semibold uppercase tracking-[0.1em] text-emerald-200/75">
-                Support &amp; Hours
-              </h2>
-              <ul className="space-y-2 text-xs">
-                <li className="text-emerald-100/90">{clinicHoursLine}</li>
-                <li>
-                  <button
-                    type="button"
-                    onClick={() => setHelpTopic("faqs")}
-                    className="text-emerald-100/80 hover:text-white"
-                  >
-                    Help &amp; FAQs
-                  </button>
-                </li>
-                <li>
-                  <button
-                    type="button"
-                    onClick={() => setHelpTopic("privacy")}
-                    className="text-emerald-100/80 hover:text-white"
-                  >
-                    Privacy Policy
-                  </button>
-                </li>
-                <li>
-                  <button
-                    type="button"
-                    onClick={() => setHelpTopic("terms")}
-                    className="text-emerald-100/80 hover:text-white"
-                  >
-                    Terms of Use
-                  </button>
-                </li>
-              </ul>
+            <div className="space-y-0.5 text-xs leading-relaxed text-emerald-100/80">
+              <p className="font-bold text-white">Neuro Spine Care Center - Main</p>
+              <p>
+                Contact:{" "}
+                <a
+                  href="tel:+92622889450"
+                  className="underline underline-offset-2 hover:text-white"
+                >
+                  +92 62 288 9450
+                </a>
+              </p>
             </div>
           </div>
 
-          <div className="mt-8 flex flex-wrap items-center justify-between gap-2 border-t border-emerald-800/60 pt-5 text-xs text-emerald-200/70">
-            <span>&copy; {new Date().getFullYear()} Neuro Spine Care Center. All rights reserved.</span>
-            <span>Simple Patient Portal</span>
+          {/* Column 2: Quick Links */}
+          <div className="min-w-0 space-y-3">
+            <h2 className="text-[11px] font-semibold uppercase tracking-[0.1em] text-emerald-200/75">
+              Quick Links
+            </h2>
+            <ul className="space-y-2 text-xs">
+              <li>
+                <Link
+                  to="/patient/dashboard"
+                  onClick={scrollToTop}
+                  className="text-emerald-100/80 hover:text-white"
+                >
+                  Patient Home
+                </Link>
+              </li>
+              <li>
+                <Link
+                  to="/patient/dashboard"
+                  search={{ book: "1" } as never}
+                  onClick={openBooking}
+                  className="text-emerald-100/80 hover:text-white"
+                >
+                  Book Appointment
+                </Link>
+              </li>
+              <li>
+                <Link to="/patient/profile" className="text-emerald-100/80 hover:text-white">
+                  Profile &amp; Account
+                </Link>
+              </li>
+            </ul>
+          </div>
+
+          {/* Column 3: Support & Hours */}
+          <div className="min-w-0 space-y-3">
+            <h2 className="text-[11px] font-semibold uppercase tracking-[0.1em] text-emerald-200/75">
+              Support &amp; Hours
+            </h2>
+            <ul className="space-y-2 text-xs text-emerald-100/80">
+              <li>Monday – Saturday: 9:00 AM – 8:00 PM</li>
+              <li>Patient Desk Support Available</li>
+              <li>
+                <Link
+                  to="/patient/dashboard"
+                  hash="your-appointments"
+                  onClick={scrollToAppointments}
+                  className="text-emerald-100/80 hover:text-white"
+                >
+                  Visit Prescriptions &amp; Records
+                </Link>
+              </li>
+            </ul>
           </div>
         </div>
-      </footer>
 
-      <Dialog open={helpTopic !== null} onOpenChange={(open) => { if (!open) setHelpTopic(null); }}>
-        <DialogContent className="max-w-lg">
-          <DialogTitle>
-            {helpTopic === "faqs"
-              ? "Help & FAQs"
-              : helpTopic === "privacy"
-                ? "Privacy Policy"
-                : helpTopic === "terms"
-                  ? "Terms of Use"
-                  : "Clinic Contact Information"}
-          </DialogTitle>
-          <DialogDescription>
-            Neuro Medical Clinic — Dr. Umar Zafar Ali
-          </DialogDescription>
-          <div className="space-y-3 text-sm text-muted-foreground">
-            {helpTopic === "faqs" && (
-              <>
-                <p>
-                  Book appointments using the Book Appointment button on your Patient Home page by
-                  choosing your preferred clinic center, date, and available time slot.
-                </p>
-                <p>
-                  All upcoming appointments, past visits, and prescription PDFs are available directly
-                  inside Your Appointments on your Patient Home page.
-                </p>
-              </>
-            )}
-            {helpTopic === "privacy" && (
-              <p>
-                Your clinical records, appointments, and attached documents are strictly private to
-                your patient account and authorized clinic care staff.
-              </p>
-            )}
-            {helpTopic === "terms" && (
-              <p>
-                Please arrive ahead of your scheduled appointment time. Cancelled appointments release
-                their queue token automatically.
-              </p>
-            )}
-            {helpTopic === "contact" && (
-              <p>
-                Call +92 42 3500 1200 or email clinicneurology4@gmail.com for clinic assistance.
-              </p>
-            )}
-          </div>
-        </DialogContent>
-      </Dialog>
-    </>
+        <div className="mt-8 flex flex-wrap items-center justify-between gap-2 border-t border-emerald-800/60 pt-5 text-xs text-emerald-200/70">
+          <span>&copy; {new Date().getFullYear()} Neuro Spine Care Center. All rights reserved.</span>
+          <span>Simple Patient Portal</span>
+        </div>
+      </div>
+    </footer>
   );
 }
 
@@ -301,6 +179,7 @@ function PatientLayoutContent() {
   const { profile } = useAuth();
   useClinicContext();
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
+
   const normalizedPath = pathname.replace(/\/$/, "") || "/patient/dashboard";
   const isHomePage =
     normalizedPath === "/patient/dashboard" ||

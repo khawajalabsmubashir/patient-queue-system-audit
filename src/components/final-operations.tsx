@@ -11,7 +11,8 @@ import { friendlyError } from "@/services/errors";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { AppointmentStatusBadge } from "@/components/appointment-tokens";
 import { formatDateOnly, formatDateTime } from "@/domain/date-format";
-import { Search } from "lucide-react";
+import { Check, Lock, Search } from "lucide-react";
+import { beginGoogleLogin } from "@/services/auth";
 
 const today = () =>
   new Intl.DateTimeFormat("en-CA", {
@@ -399,7 +400,8 @@ export function AccountSecurityPanel({ embedded = false }: { embedded?: boolean 
     [busy, setBusy] = useState(false),
     [otpSent, setOtpSent] = useState(false),
     [otpCode, setOtpCode] = useState(""),
-    [recoveryToken, setRecoveryToken] = useState("");
+    [recoveryToken, setRecoveryToken] = useState(""),
+    [googleBusy, setGoogleBusy] = useState(false);
 
   async function action(path: string, body: unknown, method: string) {
     setBusy(true);
@@ -415,6 +417,18 @@ export function AccountSecurityPanel({ embedded = false }: { embedded?: boolean 
       return false;
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function linkGoogleAccount() {
+    setGoogleBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      window.location.assign(await beginGoogleLogin());
+    } catch (e) {
+      setError(friendlyError(e));
+      setGoogleBusy(false);
     }
   }
 
@@ -498,92 +512,163 @@ export function AccountSecurityPanel({ embedded = false }: { embedded?: boolean 
 
   const card = (
     <section className="surface space-y-5 p-6">
-      {embedded ? (
-        <div className="border-b border-border pb-4">
-          <h2 className="text-lg font-semibold text-foreground">Account Security</h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Verify your email with a 6-digit code before creating a new password.
+      {!embedded && (
+        <>
+          <p className="break-words [overflow-wrap:anywhere]">
+            {d.profile.fullName} · {d.profile.email} · {d.profile.role}
           </p>
-        </div>
-      ) : (
-        <p className="break-words [overflow-wrap:anywhere]">
-          {d.profile.fullName} · {d.profile.email} · {d.profile.role}
-        </p>
-      )}
-      <p className="text-sm text-muted-foreground">
-        Google account:{" "}
-        <span className="font-medium text-foreground">
-          {d.googleLinked ? "Linked" : "Not linked"}
-        </span>
-      </p>
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      )}
-      {message && (
-        <p role="status" className="text-sm text-success">
-          {message}
-        </p>
+          <p className="text-sm text-muted-foreground">
+            Google account:{" "}
+            <span className="font-medium text-foreground">
+              {d.googleLinked ? "Linked" : "Not linked"}
+            </span>
+          </p>
+          {error && (
+            <p role="alert" className="text-sm text-destructive">
+              {error}
+            </p>
+          )}
+          {message && (
+            <p role="status" className="text-sm text-success">
+              {message}
+            </p>
+          )}
+        </>
       )}
       {embedded ? (
-        <div className="max-w-md space-y-5">
-          <ol className="grid grid-cols-2 gap-2" aria-label="Password update steps">
-            <li
-              className={`rounded-xl border px-3 py-2 text-xs font-semibold ${
-                !stepTwoActive
-                  ? "border-primary bg-primary-soft text-primary"
-                  : "border-success/30 bg-success-soft/60 text-success"
-              }`}
-            >
-              Step 1 — Verify your email
+        <>
+          <div className="border-b border-border pb-4">
+            <h2 className="text-xl font-bold tracking-tight text-foreground">Account Security</h2>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Verify your email with a 6-digit code before creating a new password.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <svg aria-hidden="true" viewBox="0 0 24 24" className="size-5 shrink-0">
+                <path
+                  fill="#4285F4"
+                  d="M21.6 12.23c0-.71-.06-1.39-.18-2.05H12v3.88h5.38a4.6 4.6 0 0 1-2 3.02v2.51h3.25c1.9-1.75 2.97-4.33 2.97-7.36Z"
+                />
+                <path
+                  fill="#34A853"
+                  d="M12 22c2.7 0 4.96-.9 6.62-2.41l-3.25-2.51c-.9.6-2.05.96-3.37.96-2.6 0-4.81-1.76-5.6-4.13H3.05v2.6A10 10 0 0 0 12 22Z"
+                />
+                <path
+                  fill="#FBBC05"
+                  d="M6.4 13.91a6 6 0 0 1 0-3.82v-2.6H3.05a10 10 0 0 0 0 9.02l3.35-2.6Z"
+                />
+                <path
+                  fill="#EA4335"
+                  d="M12 5.96c1.47 0 2.79.5 3.83 1.5l2.87-2.87A9.6 9.6 0 0 0 12 2a10 10 0 0 0-8.95 5.49l3.35 2.6C7.19 7.72 9.4 5.96 12 5.96Z"
+                />
+              </svg>
+              <span className="text-sm font-semibold text-foreground">Google Account:</span>
+              <span
+                className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                  d.googleLinked
+                    ? "bg-success-soft text-success"
+                    : "bg-muted text-muted-foreground"
+                }`}
+              >
+                {d.googleLinked ? "Linked" : "Not linked"}
+              </span>
+            </div>
+            {!d.googleLinked && (
+              <button
+                type="button"
+                disabled={busy || googleBusy}
+                onClick={() => void linkGoogleAccount()}
+                className="inline-flex items-center justify-center rounded-full border border-primary/50 bg-card px-4 py-1.5 text-sm font-semibold text-primary transition hover:bg-primary-soft disabled:opacity-50"
+              >
+                {googleBusy ? "Connecting…" : "Link Google"}
+              </button>
+            )}
+          </div>
+
+          <ol className="flex items-center gap-3 pt-1" aria-label="Password update steps">
+            <li className="flex shrink-0 items-center gap-2">
+              <span
+                className={`grid size-7 place-items-center rounded-full text-xs font-bold ${
+                  stepTwoActive
+                    ? "bg-success text-white"
+                    : "bg-primary text-primary-foreground ring-2 ring-primary ring-offset-2 ring-offset-card"
+                }`}
+              >
+                {stepTwoActive ? <Check className="size-3.5" aria-hidden="true" /> : "1"}
+              </span>
+              <span className="text-sm font-semibold text-foreground">Verify Email</span>
             </li>
-            <li
-              className={`rounded-xl border px-3 py-2 text-xs font-semibold ${
-                stepTwoActive
-                  ? "border-primary bg-primary-soft text-primary"
-                  : "border-border bg-muted/40 text-muted-foreground"
-              }`}
-            >
-              Step 2 — Create a new password
+            <li aria-hidden="true" className="h-px flex-1 bg-primary/35" />
+            <li className="flex shrink-0 items-center gap-2">
+              <span
+                className={`grid size-7 place-items-center rounded-full text-xs font-bold ${
+                  stepTwoActive
+                    ? "bg-primary text-primary-foreground ring-2 ring-primary ring-offset-2 ring-offset-card"
+                    : "bg-muted text-muted-foreground"
+                }`}
+              >
+                2
+              </span>
+              <Lock
+                className={`size-3.5 ${stepTwoActive ? "text-foreground" : "text-muted-foreground"}`}
+                aria-hidden="true"
+              />
+              <span
+                className={`text-sm font-medium ${
+                  stepTwoActive ? "font-semibold text-foreground" : "text-muted-foreground"
+                }`}
+              >
+                Create Password
+              </span>
             </li>
           </ol>
 
-          {!stepTwoActive ? (
-            <div className="space-y-4">
-              <div className="rounded-xl border border-border bg-muted/35 p-4 text-sm">
-                <p className="font-medium text-foreground">Step 1 — Verify your email</p>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  Send a 6-digit verification code to{" "}
-                  <span className="font-semibold text-foreground">{d.profile.email}</span> to
-                  unlock password creation.
-                </p>
-                <div className="mt-3 flex flex-wrap items-center gap-2">
+          <div className="space-y-4 rounded-2xl bg-muted/50 p-5 sm:p-6">
+            {error && (
+              <p role="alert" className="text-sm text-destructive">
+                {error}
+              </p>
+            )}
+            {message && (
+              <p role="status" className="text-sm text-success">
+                {message}
+              </p>
+            )}
+
+            {!stepTwoActive ? (
+              !otpSent ? (
+                <div className="space-y-4">
+                  <p className="text-sm leading-relaxed text-foreground">
+                    Send a 6-digit verification code to your email address to unlock password setup.
+                  </p>
                   <Btn
                     type="button"
-                    variant={otpSent ? "secondary" : "primary"}
                     disabled={busy}
                     onClick={() => void sendVerificationCode()}
+                    className="w-full rounded-full py-3 font-semibold"
                   >
-                    {otpSent ? "Resend 6-digit code" : "Send 6-digit verification code"}
+                    {busy ? "Sending…" : "Send 6-digit code"}
                   </Btn>
-                  {!otpSent && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setOtpSent(true);
-                        setError("");
-                      }}
-                      className="text-xs font-medium text-primary hover:underline"
-                    >
-                      Already have a code?
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => {
+                      setOtpSent(true);
+                      setError("");
+                    }}
+                    className="mx-auto block text-center text-sm text-muted-foreground underline underline-offset-4 transition hover:text-foreground"
+                  >
+                    Already have a code? Enter it here
+                  </button>
                 </div>
-              </div>
-
-              {otpSent && (
+              ) : (
                 <form className="space-y-4" onSubmit={(e) => void verifySixDigitCode(e)}>
+                  <p className="text-sm text-muted-foreground">
+                    Enter the 6-digit code sent to{" "}
+                    <span className="font-semibold text-foreground">{d.profile.email}</span>.
+                  </p>
                   <Field
                     required
                     label="6-digit verification code"
@@ -595,53 +680,74 @@ export function AccountSecurityPanel({ embedded = false }: { embedded?: boolean 
                     value={otpCode}
                     onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
                   />
-                  <Btn disabled={busy}>
+                  <Btn disabled={busy} className="w-full rounded-full py-3 font-semibold">
                     {busy ? "Verifying…" : "Verify code"}
                   </Btn>
+                  <div className="flex flex-wrap items-center justify-center gap-4 text-sm">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void sendVerificationCode()}
+                      className="text-muted-foreground underline underline-offset-4 hover:text-foreground"
+                    >
+                      Resend 6-digit code
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => {
+                        setOtpSent(false);
+                        setOtpCode("");
+                        setError("");
+                      }}
+                      className="text-muted-foreground underline underline-offset-4 hover:text-foreground"
+                    >
+                      Cancel
+                    </button>
+                  </div>
                 </form>
-              )}
-            </div>
-          ) : (
-            <form className="space-y-4" onSubmit={(e) => void submitNewOtpPassword(e)}>
-              <div className="rounded-xl border border-success/30 bg-success-soft/50 px-3.5 py-2.5 text-xs font-medium text-success">
-                Step 2 — Create a new password for {d.profile.email}
-              </div>
-              <Field
-                required
-                minLength={12}
-                maxLength={72}
-                label="New password"
-                type="password"
-                name="newPassword"
-                autoComplete="new-password"
-              />
-              <Field
-                required
-                label="Confirm new password"
-                type="password"
-                name="confirm"
-                autoComplete="new-password"
-              />
-              <div className="flex flex-wrap gap-2">
-                <Btn disabled={busy}>
+              )
+            ) : (
+              <form className="space-y-4" onSubmit={(e) => void submitNewOtpPassword(e)}>
+                <p className="text-sm text-muted-foreground">
+                  Create a new password for{" "}
+                  <span className="font-semibold text-foreground">{d.profile.email}</span>.
+                </p>
+                <Field
+                  required
+                  minLength={12}
+                  maxLength={72}
+                  label="New password"
+                  type="password"
+                  name="newPassword"
+                  autoComplete="new-password"
+                />
+                <Field
+                  required
+                  label="Confirm new password"
+                  type="password"
+                  name="confirm"
+                  autoComplete="new-password"
+                />
+                <Btn disabled={busy} className="w-full rounded-full py-3 font-semibold">
                   {busy ? "Updating…" : "Create new password"}
                 </Btn>
-                <Btn
+                <button
                   type="button"
-                  variant="secondary"
                   disabled={busy}
                   onClick={() => {
                     setRecoveryToken("");
                     setError("");
                     setMessage("");
                   }}
+                  className="mx-auto block text-center text-sm text-muted-foreground underline underline-offset-4 transition hover:text-foreground"
                 >
-                  Back to Step 1
-                </Btn>
-              </div>
-            </form>
-          )}
-        </div>
+                  Back to Verify Email
+                </button>
+              </form>
+            )}
+          </div>
+        </>
       ) : (
         <form
           className="max-w-md space-y-4"
