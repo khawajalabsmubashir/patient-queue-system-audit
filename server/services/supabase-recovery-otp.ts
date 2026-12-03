@@ -51,7 +51,8 @@ export class SupabaseRecoveryOtp implements RecoveryOtpService {
   async sendRecoveryOtp(user: { email: string; fullName: string }): Promise<void> {
     const { baseUrl, secretKey, authKey } = supabaseAuthConfig();
     if (secretKey) {
-      // Ensure local Postgres-registered patients exist in Supabase Auth before requesting recovery OTP.
+      // Ensure local Postgres-registered patients exist and are confirmed in Supabase Auth
+      // so POST /auth/v1/otp always triggers the Magic Link ({{ .Token }}) template.
       const createRes = await fetch(baseUrl + "/auth/v1/admin/users", {
         method: "POST",
         signal: AbortSignal.timeout(15000),
@@ -67,17 +68,21 @@ export class SupabaseRecoveryOtp implements RecoveryOtpService {
       }
     }
 
-    const r = await fetch(baseUrl + "/auth/v1/recover", {
+    const r = await fetch(baseUrl + "/auth/v1/otp", {
       method: "POST",
       signal: AbortSignal.timeout(20000),
       headers: {
         apikey: authKey,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ email: user.email }),
+      body: JSON.stringify({
+        email: user.email,
+        create_user: true,
+        data: { full_name: user.fullName },
+      }),
     });
     if (!r.ok) {
-      console.error("QueueCare Supabase recovery OTP send failed", r.status);
+      console.error("QueueCare Supabase email OTP send failed", r.status);
       if (r.status === 429) {
         throw new ApiError(
           429,
@@ -105,7 +110,7 @@ export class SupabaseRecoveryOtp implements RecoveryOtpService {
       body: JSON.stringify({
         email,
         token: code,
-        type: "recovery",
+        type: "email",
       }),
     });
     if (!r.ok) {
@@ -137,7 +142,7 @@ export class SupabaseRecoveryOtp implements RecoveryOtpService {
     expectedEmail: string,
     newPassword: string,
   ): Promise<void> {
-    const { baseUrl, authKey } = supabaseAuthConfig();
+    const { baseUrl, secretKey, authKey } = supabaseAuthConfig();
     const verifyRes = await fetch(baseUrl + "/auth/v1/user", {
       method: "GET",
       signal: AbortSignal.timeout(15000),
@@ -153,7 +158,7 @@ export class SupabaseRecoveryOtp implements RecoveryOtpService {
         "Your email verification has expired. Please verify your email code again.",
       );
     }
-    const supaUser = (await verifyRes.json()) as { email?: string };
+    const supaUser = (await verifyRes.json()) as { id?: string; email?: string };
     if ((supaUser.email ?? "").trim().toLowerCase() !== expectedEmail.trim().toLowerCase()) {
       throw new ApiError(
         400,
@@ -161,15 +166,27 @@ export class SupabaseRecoveryOtp implements RecoveryOtpService {
         "Verification does not match your account email. Please try again.",
       );
     }
-    await fetch(baseUrl + "/auth/v1/user", {
-      method: "PUT",
-      signal: AbortSignal.timeout(15000),
-      headers: {
-        apikey: authKey,
-        Authorization: "Bearer " + recoveryToken,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ password: newPassword }),
-    }).catch(() => {});
+    try {
+      const updateRes = await fetch(baseUrl + "/auth/v1/user", {
+        method: "PUT",
+        signal: AbortSignal.timeout(15000),
+        headers: {
+          apikey: authKey,
+          Authorization: "Bearer " + recoveryToken,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ password: newPassword }),
+      });
+      if (!updateRes.ok && secretKey && supaUser.id) {
+        await fetch(baseUrl + "/auth/v1/admin/users/" + encodeURIComponent(supaUser.id), {
+          method: "PUT",
+          signal: AbortSignal.timeout(15000),
+          headers: adminHeaders(secretKey),
+          body: JSON.stringify({ password: newPassword }),
+        });
+      }
+    } catch {
+      /* QueueCare updates its PostgreSQL bcrypt password_hash authoritatively. */
+    }
   }
 }

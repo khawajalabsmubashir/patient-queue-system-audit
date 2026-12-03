@@ -7,6 +7,7 @@ import express from "express";
 import cookieParser from "cookie-parser";
 import { finalRoutes } from "../routes/final.ts";
 import { SupabaseDocumentStorage } from "../services/document-storage.ts";
+import { SupabaseRecoveryOtp } from "../services/supabase-recovery-otp.ts";
 
 test("audit fixes: backend validation rejects oversized/SQL/script inputs and >5MB appointment upload prep", async () => {
   const app = createLocalApp({ log: () => {} });
@@ -414,5 +415,79 @@ test("account password-otp routes validate 6-digit codes, reject same password, 
   } finally {
     customServer.close();
     await baseApp.close();
+  }
+});
+
+test("SupabaseRecoveryOtp uses /auth/v1/otp (Magic Link template) and verifies type: email without colliding with Reset Password", async () => {
+  const prevUrl = process.env["SUPABASE_URL"];
+  const prevSecret = process.env["SUPABASE_SECRET_KEY"];
+  const prevAnon = process.env["SUPABASE_ANON_KEY"];
+  const prevFetch = globalThis.fetch;
+  const requests: Array<{ url: string; method: string; body?: unknown }> = [];
+
+  process.env["SUPABASE_URL"] = "https://example.supabase.co/";
+  process.env["SUPABASE_SECRET_KEY"] = "sb_secret_test_key";
+  process.env["SUPABASE_ANON_KEY"] = "anon_test_key";
+
+  globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
+    const url = String(input);
+    const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
+    requests.push({ url, method: init?.method ?? "GET", body });
+    if (url.endsWith("/auth/v1/admin/users")) {
+      return new Response(JSON.stringify({ id: "supa-u1" }), { status: 200 });
+    }
+    if (url.endsWith("/auth/v1/otp")) {
+      return new Response("{}", { status: 200 });
+    }
+    if (url.endsWith("/auth/v1/verify")) {
+      return new Response(
+        JSON.stringify({ access_token: "supa-jwt-123", user: { email: "patient@example.com" } }),
+        { status: 200 },
+      );
+    }
+    if (url.endsWith("/auth/v1/user") && (init?.method ?? "GET") === "GET") {
+      return new Response(JSON.stringify({ id: "supa-u1", email: "patient@example.com" }), {
+        status: 200,
+      });
+    }
+    if (url.endsWith("/auth/v1/user") && init?.method === "PUT") {
+      return new Response("{}", { status: 200 });
+    }
+    return new Response("{}", { status: 404 });
+  }) as typeof fetch;
+
+  try {
+    const svc = new SupabaseRecoveryOtp();
+    await svc.sendRecoveryOtp({ email: "patient@example.com", fullName: "Test Patient" });
+    const { recoveryToken } = await svc.verifyRecoveryOtp("patient@example.com", "482913");
+    assert.equal(recoveryToken, "supa-jwt-123");
+    await svc.verifyAndSyncRecoveryToken(recoveryToken, "patient@example.com", "NewSecurePass123!");
+
+    assert.equal(requests[0]!.url, "https://example.supabase.co/auth/v1/admin/users");
+    assert.equal(requests[1]!.url, "https://example.supabase.co/auth/v1/otp");
+    assert.deepEqual(requests[1]!.body, {
+      email: "patient@example.com",
+      create_user: true,
+      data: { full_name: "Test Patient" },
+    });
+    assert.equal(requests[2]!.url, "https://example.supabase.co/auth/v1/verify");
+    assert.deepEqual(requests[2]!.body, {
+      email: "patient@example.com",
+      token: "482913",
+      type: "email",
+    });
+    assert.equal(requests[3]!.url, "https://example.supabase.co/auth/v1/user");
+    assert.equal(requests[3]!.method, "GET");
+    assert.equal(requests[4]!.url, "https://example.supabase.co/auth/v1/user");
+    assert.equal(requests[4]!.method, "PUT");
+    assert.deepEqual(requests[4]!.body, { password: "NewSecurePass123!" });
+  } finally {
+    globalThis.fetch = prevFetch;
+    if (prevUrl === undefined) delete process.env["SUPABASE_URL"];
+    else process.env["SUPABASE_URL"] = prevUrl;
+    if (prevSecret === undefined) delete process.env["SUPABASE_SECRET_KEY"];
+    else process.env["SUPABASE_SECRET_KEY"] = prevSecret;
+    if (prevAnon === undefined) delete process.env["SUPABASE_ANON_KEY"];
+    else process.env["SUPABASE_ANON_KEY"] = prevAnon;
   }
 });
