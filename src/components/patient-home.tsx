@@ -1194,7 +1194,7 @@ export function PatientDashboardView() {
           <div className="border-b border-border pb-3 pr-8">
             <DialogTitle className="text-xl font-bold">Book Appointment</DialogTitle>
             <DialogDescription className="mt-0.5 text-xs sm:text-sm">
-              Fill in your details below to book your visit.
+              Fill in your details below to get your token automatically.
             </DialogDescription>
           </div>
 
@@ -1410,7 +1410,56 @@ export function PatientDashboardView() {
               </p>
             )}
 
-            
+            <div className="flex gap-2.5 pt-2">
+              {pendingUploadAppointmentId ? (
+                <>
+                  <Btn
+                    type="button"
+                    variant="secondary"
+                    disabled={busy}
+                    onClick={() => {
+                      const code = pendingTokenCode;
+                      resetAndCloseBooking();
+                      setStatusMessage(
+                        code ? `Appointment booked · Token ${code}.` : "Appointment booked.",
+                      );
+                    }}
+                    className="flex-1 rounded-xl py-3 font-semibold"
+                  >
+                    Skip &amp; Finish
+                  </Btn>
+                  <Btn
+                    type="submit"
+                    disabled={busy}
+                    className="flex-1 rounded-xl py-3 font-bold"
+                  >
+                    {busy ? "Uploading…" : "Retry Uploads"}
+                  </Btn>
+                </>
+              ) : (
+                <>
+                  <Btn
+                    type="button"
+                    variant="secondary"
+                    disabled={busy}
+                    onClick={() => {
+                      if (hasUnsavedBooking) setConfirmDiscard(true);
+                      else resetAndCloseBooking();
+                    }}
+                    className="flex-1 rounded-xl py-3 font-semibold"
+                  >
+                    Cancel
+                  </Btn>
+                  <Btn
+                    type="submit"
+                    disabled={busy || !effectiveClinicId || !patient.data}
+                    className="flex-1 rounded-xl py-3 font-bold"
+                  >
+                    {busy ? "Booking…" : "Confirm Booking"}
+                  </Btn>
+                </>
+              )}
+            </div>
           </form>
         </DialogContent>
       </Dialog>
