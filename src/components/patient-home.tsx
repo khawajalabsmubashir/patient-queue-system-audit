@@ -1194,7 +1194,7 @@ export function PatientDashboardView() {
           <div className="border-b border-border pb-3 pr-8">
             <DialogTitle className="text-xl font-bold">Book Appointment</DialogTitle>
             <DialogDescription className="mt-0.5 text-xs sm:text-sm">
-              Fill in your details below to get your token automatically.
+                Fill in your details below to book your visit.
             </DialogDescription>
           </div>
 
