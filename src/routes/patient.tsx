@@ -58,15 +58,6 @@ function PatientFooter() {
     window.dispatchEvent(new Event("queuecare:open-booking"));
   };
 
-  const scrollToAppointments = (e: MouseEvent<HTMLAnchorElement>) => {
-    if (!onDashboard || typeof document === "undefined") return;
-    const target = document.getElementById("your-appointments");
-    if (target) {
-      e.preventDefault();
-      target.scrollIntoView({ behavior: "smooth", block: "start" });
-    }
-  };
-
   return (
     <footer className="mt-14 bg-[#0d4633] text-emerald-50/90 print:hidden">
       <div className="mx-auto max-w-6xl px-5 py-10">
@@ -143,16 +134,6 @@ function PatientFooter() {
             <ul className="space-y-2 text-xs text-emerald-100/80">
               <li>Monday – Saturday: 9:00 AM – 8:00 PM</li>
               <li>Patient Desk Support Available</li>
-              <li>
-                <Link
-                  to="/patient/dashboard"
-                  hash="your-appointments"
-                  onClick={scrollToAppointments}
-                  className="text-emerald-100/80 hover:text-white"
-                >
-                  Visit Prescriptions &amp; Records
-                </Link>
-              </li>
             </ul>
           </div>
         </div>

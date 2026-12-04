@@ -1,6 +1,7 @@
 import { usePatientToday } from "@/hooks/use-patient-today";
 import { SelectField } from "@/components/form-controls";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { ArrowLeft } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { api } from "@/api/client";
 import { restoreSession } from "@/services/auth";
@@ -77,6 +78,15 @@ function Profile() {
       <PageHeader
         title="Profile & Account"
         sub="Manage your personal details and account security."
+        right={
+          <Link
+            to="/patient/dashboard"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-3 py-2 text-sm font-medium text-foreground transition hover:bg-muted"
+          >
+            <ArrowLeft className="size-4" aria-hidden="true" />
+            Back to Home
+          </Link>
+        }
       />
 
       <section className="surface p-5 sm:p-7">

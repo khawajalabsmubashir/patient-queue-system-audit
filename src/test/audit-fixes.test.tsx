@@ -371,7 +371,7 @@ describe("Audit fixes verification", () => {
       "href",
       "/patient/profile",
     );
-    expect(within(footer).getByRole("link", { name: /Visit Prescriptions & Records/i })).toBeVisible();
+    expect(within(footer).queryByRole("link", { name: /Visit Prescriptions & Records/i })).toBeNull();
     expect(within(footer).queryByRole("link", { name: /Live queue/i })).toBeNull();
   });
 

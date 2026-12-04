@@ -1296,9 +1296,6 @@ export function PatientDashboardView() {
                   return;
                 }
                 resetAndCloseBooking();
-                setStatusMessage(
-                  tokenCode ? `Appointment booked · Token ${tokenCode}.` : "Appointment booked.",
-                );
               })()
                 .catch((err) => {
                   setError(friendlyError(err));
@@ -1418,11 +1415,7 @@ export function PatientDashboardView() {
                     variant="secondary"
                     disabled={busy}
                     onClick={() => {
-                      const code = pendingTokenCode;
                       resetAndCloseBooking();
-                      setStatusMessage(
-                        code ? `Appointment booked · Token ${code}.` : "Appointment booked.",
-                      );
                     }}
                     className="flex-1 rounded-xl py-3 font-semibold"
                   >
