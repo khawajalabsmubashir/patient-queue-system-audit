@@ -376,8 +376,6 @@ export function PatientDashboardView() {
     detailContext?.department ||
     clinics.find((c) => c.id === detailClinicId)?.department ||
     "Outpatient";
-  const detailTokenCode =
-    detailContext?.token?.tokenCode ?? detailAppointment?.token?.tokenCode ?? "";
   const detailTokenStatus = detailContext?.token?.status ?? detailAppointment?.token?.status ?? "";
   const detailPatientName =
     detailContext?.patientName ||
@@ -471,7 +469,6 @@ export function PatientDashboardView() {
               </p>
               <p className="tabular-nums mt-0.5 text-xs text-muted-foreground sm:text-sm">
                 Scheduled time: {formatTime12h(nextAppointment.scheduledAt)}
-                {nextAppointment.token ? ` · Token ${nextAppointment.token.tokenCode}` : ""}
               </p>
             </>
           ) : appts.data === null && !appts.error ? (
@@ -552,7 +549,6 @@ export function PatientDashboardView() {
                         </div>
                         <p className="tabular-nums text-xs text-muted-foreground sm:text-sm">
                           {formatDateOnly(a.scheduledAt)} &bull; {formatTime12h(a.scheduledAt)}
-                          {a.token ? ` · Token ${a.token.tokenCode}` : ""}
                         </p>
                       </div>
                       <span className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-primary sm:text-sm">
@@ -666,19 +662,11 @@ export function PatientDashboardView() {
               {detailClinicName || "Appointment Details"}
             </DialogTitle>
             <DialogDescription className="mt-0.5 text-xs sm:text-sm">
-              {detailTokenCode
-                ? `Token ${detailTokenCode} · ${formatDateTime(detailScheduledAt)}`
-                : formatDateTime(detailScheduledAt)}
+              {formatDateTime(detailScheduledAt)}
             </DialogDescription>
           </div>
 
           <div className="space-y-3 rounded-xl border border-border bg-muted/40 p-4 text-sm">
-            {detailTokenCode && (
-              <div className="flex justify-between gap-2">
-                <span className="text-muted-foreground">Token Number</span>
-                <span className="tabular-nums font-bold text-primary">{detailTokenCode}</span>
-              </div>
-            )}
             <div className="flex justify-between gap-2">
               <span className="text-muted-foreground">Patient Name</span>
               <span className="text-right font-semibold text-foreground">{detailPatientName}</span>
@@ -818,7 +806,7 @@ export function PatientDashboardView() {
               className="space-y-2.5 rounded-xl border border-destructive/30 bg-destructive/10 p-3.5 text-sm"
             >
               <p className="font-semibold text-foreground">
-                Cancel this appointment and release your token?
+                Cancel this appointment?
               </p>
               <div className="flex flex-wrap gap-2">
                 <Btn

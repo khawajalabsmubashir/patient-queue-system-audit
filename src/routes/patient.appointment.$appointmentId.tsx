@@ -42,12 +42,6 @@ function AppointmentDetail() {
 
       <section className="surface space-y-5 p-6">
         <div className="space-y-2.5 rounded-xl border border-border bg-muted/40 p-4 text-sm">
-          <div className="flex justify-between gap-2">
-            <span className="text-muted-foreground">Token Number</span>
-            <span className="tabular font-bold text-foreground">
-              {a.token?.tokenCode || "Not assigned"}
-            </span>
-          </div>
           {a.patientName && (
             <div className="flex justify-between gap-2">
               <span className="text-muted-foreground">Patient Name</span>
@@ -127,9 +121,7 @@ function AppointmentDetail() {
             role="alert"
             className="space-y-2.5 rounded-xl border border-destructive/30 bg-destructive/10 p-3.5 text-sm"
           >
-            <p className="font-semibold text-foreground">
-              Cancel this appointment and release your token?
-            </p>
+            <p className="font-semibold text-foreground">Cancel this appointment?</p>
             <div className="flex flex-wrap gap-2">
               <Btn
                 type="button"
