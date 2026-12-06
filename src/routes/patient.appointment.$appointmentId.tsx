@@ -62,12 +62,6 @@ function AppointmentDetail() {
               {formatDateTime(a.scheduledAt)}
             </span>
           </div>
-          {a.department && (
-            <div className="flex justify-between gap-2">
-              <span className="text-muted-foreground">Department</span>
-              <span className="font-semibold text-foreground">{a.department}</span>
-            </div>
-          )}
           <div className="flex justify-between gap-2">
             <span className="text-muted-foreground">Attached Document</span>
             <span className="font-semibold text-foreground">

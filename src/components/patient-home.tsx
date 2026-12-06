@@ -26,7 +26,7 @@ import {
   MIN_FULL_NAME_LENGTH,
   validatePersonName,
 } from "@/domain/input-validation";
-import { ageOnDate, validBirthDate } from "@/domain/patient-demographics";
+import { ageOnDate } from "@/domain/patient-demographics";
 import { usePatientToday } from "@/hooks/use-patient-today";
 import { useAuth } from "@/providers/auth-provider";
 import { useClinicContext } from "@/providers/clinic-provider";
@@ -90,7 +90,6 @@ export function PatientDashboardView() {
   );
   const [clinicId, setClinicId] = useState(selected === "all" ? "" : selected);
   const [fullName, setFullName] = useState("");
-  const [dob, setDob] = useState("");
   const [ageValue, setAgeValue] = useState("");
   const [notes, setNotes] = useState("");
   const [files, setFiles] = useState<SelectedAttachment[]>([]);
@@ -165,13 +164,8 @@ export function PatientDashboardView() {
   useEffect(() => {
     if (!booking || !patient.data) return;
     setFullName((prev) => prev || patient.data!.fullName || "");
-    const initialDob = patient.data.dateOfBirth ?? "";
-    setDob((prev) => {
-      if (prev) return prev;
-      const calc = ageOnDate(initialDob, today);
-      if (calc !== null) setAgeValue((a) => a || String(calc));
-      return initialDob;
-    });
+    const calc = ageOnDate(patient.data.dateOfBirth ?? null, today);
+    if (calc !== null) setAgeValue((a) => a || String(calc));
   }, [booking, patient.data, today]);
 
   // Load full context when Appointment Details Modal opens
@@ -225,10 +219,8 @@ export function PatientDashboardView() {
 
   const openBookingModal = () => {
     const p = patient.data;
-    const initialDob = p?.dateOfBirth ?? "";
-    const calcAge = ageOnDate(initialDob, today);
+    const calcAge = ageOnDate(p?.dateOfBirth ?? null, today);
     setFullName(p?.fullName ?? profile?.fullName ?? "");
-    setDob(initialDob);
     setAgeValue(calcAge !== null ? String(calcAge) : "");
     setClinicId(effectiveClinicId);
     setNotes("");
@@ -259,7 +251,6 @@ export function PatientDashboardView() {
     setFiles([]);
     setError("");
     setFullName("");
-    setDob("");
     setAgeValue("");
     setBooking(false);
   };
@@ -302,12 +293,14 @@ export function PatientDashboardView() {
     window.setTimeout(cleanup, 1000);
   };
 
+  const initialAge = ageOnDate(patient.data?.dateOfBirth ?? null, today);
   const hasUnsavedBooking = Boolean(
     notes.trim() ||
       files.length > 0 ||
       (patient.data &&
         ((fullName.trim() && fullName.trim() !== patient.data.fullName.trim()) ||
-          (dob && dob !== (patient.data.dateOfBirth ?? "")))),
+          (ageValue.trim() &&
+            ageValue.trim() !== (initialAge !== null ? String(initialAge) : "")))),
   );
 
   const sortedAppointments = sortPatientAppointments(appts.data ?? [], today);
@@ -371,11 +364,6 @@ export function PatientDashboardView() {
 
   const detailStatus = detailContext?.status ?? detailAppointment?.status ?? "scheduled";
   const detailClinicName = detailContext?.clinicName ?? detailAppointment?.clinicName ?? "";
-  const detailClinicId = detailContext?.clinicId ?? detailAppointment?.clinicId ?? "";
-  const detailDepartment =
-    detailContext?.department ||
-    clinics.find((c) => c.id === detailClinicId)?.department ||
-    "Outpatient";
   const detailTokenStatus = detailContext?.token?.status ?? detailAppointment?.token?.status ?? "";
   const detailPatientName =
     detailContext?.patientName ||
@@ -540,16 +528,13 @@ export function PatientDashboardView() {
                       onClick={() => setDetailAppointment(a)}
                       className="flex w-full items-center justify-between gap-4 px-5 py-4 text-left transition-colors hover:bg-muted/40 sm:px-6"
                     >
-                      <div className="min-w-0 space-y-1">
+                      <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="truncate font-semibold text-foreground">
                             {a.clinicName}
                           </span>
                           <AppointmentStatusBadge status={a.status} />
                         </div>
-                        <p className="tabular-nums text-xs text-muted-foreground sm:text-sm">
-                          {formatDateOnly(a.scheduledAt)} &bull; {formatTime12h(a.scheduledAt)}
-                        </p>
                       </div>
                       <span className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-primary sm:text-sm">
                         <span>View details</span>
@@ -567,16 +552,13 @@ export function PatientDashboardView() {
                     onClick={() => setDetailVisit(v)}
                     className="flex w-full items-center justify-between gap-4 px-5 py-4 text-left transition-colors hover:bg-muted/40 sm:px-6"
                   >
-                    <div className="min-w-0 space-y-1">
+                    <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="truncate font-semibold text-foreground">
                           {v.clinicName}
                         </span>
                         <AppointmentStatusBadge status="completed" />
                       </div>
-                      <p className="tabular-nums text-xs text-muted-foreground sm:text-sm">
-                        {formatDateOnly(v.visitAt)} &bull; {formatTime12h(v.visitAt)}
-                      </p>
                     </div>
                     <span className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-primary sm:text-sm">
                       <span>View details</span>
@@ -683,10 +665,6 @@ export function PatientDashboardView() {
               <span className="tabular-nums text-right font-semibold text-foreground">
                 {formatDateTime(detailScheduledAt)}
               </span>
-            </div>
-            <div className="flex justify-between gap-2">
-              <span className="text-muted-foreground">Department</span>
-              <span className="text-right font-semibold text-foreground">{detailDepartment}</span>
             </div>
             <div className="flex items-start justify-between gap-2">
               <span className="shrink-0 text-muted-foreground">Attached Document</span>
@@ -830,26 +808,28 @@ export function PatientDashboardView() {
             </div>
           )}
 
-          <div className="flex flex-col gap-2.5 pt-1 sm:flex-row">
-            {canCancelDetail && !confirmCancel && (
-              <button
+          {!confirmCancel && (
+            <div className="flex flex-col gap-2.5 pt-1 sm:flex-row">
+              {canCancelDetail && (
+                <button
+                  type="button"
+                  disabled={cancelBusy}
+                  onClick={() => setConfirmCancel(true)}
+                  className="flex-1 rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm font-semibold text-destructive transition hover:bg-destructive/15 disabled:opacity-50"
+                >
+                  Cancel Appointment
+                </button>
+              )}
+              <Btn
                 type="button"
+                onClick={() => setDetailAppointment(null)}
                 disabled={cancelBusy}
-                onClick={() => setConfirmCancel(true)}
-                className="flex-1 rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm font-semibold text-destructive transition hover:bg-destructive/15 disabled:opacity-50"
+                className="flex-1 rounded-xl py-3 font-semibold"
               >
-                Cancel Appointment
-              </button>
-            )}
-            <Btn
-              type="button"
-              onClick={() => setDetailAppointment(null)}
-              disabled={cancelBusy}
-              className="flex-1 rounded-xl py-3 font-semibold"
-            >
-              Done
-            </Btn>
-          </div>
+                Done
+              </Btn>
+            </div>
+          )}
         </DialogContent>
       </Dialog>
 
@@ -1219,9 +1199,10 @@ export function PatientDashboardView() {
                 setError(nameCheck.error);
                 return;
               }
-              const submittedDob = dob || String(f.get("dateOfBirth") ?? "");
-              if (!submittedDob || !validBirthDate(submittedDob, today)) {
-                setError("Please enter a valid date of birth.");
+              const rawAge = (ageValue || String(f.get("age") ?? "")).trim();
+              const parsedAge = Number(rawAge);
+              if (!rawAge || !Number.isInteger(parsedAge) || parsedAge < 0 || parsedAge > 120) {
+                setError("Please enter a valid age between 0 and 120.");
                 return;
               }
               const scheduledAt = String(f.get("scheduledAt") ?? "");
@@ -1247,7 +1228,7 @@ export function PatientDashboardView() {
                     body: {
                       fullName: nameCheck.value,
                       phone: patient.data.phone,
-                      dateOfBirth: submittedDob,
+                      dateOfBirth: patient.data.dateOfBirth ?? null,
                       gender: patient.data.gender || "",
                     },
                   });
@@ -1308,33 +1289,17 @@ export function PatientDashboardView() {
                   onChange={(e) => setFullName(e.target.value)}
                 />
 
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <Field
-                    label="Date of Birth *"
-                    name="dateOfBirth"
-                    type="date"
-                    required
-                    max={today}
-                    value={dob}
-                    onChange={(e) => {
-                      const nextDob = e.target.value;
-                      setDob(nextDob);
-                      const calc = ageOnDate(nextDob, today);
-                      setAgeValue(calc !== null ? String(calc) : "");
-                    }}
-                  />
-                  <Field
-                    label="Age (Years) *"
-                    name="age"
-                    type="number"
-                    min={0}
-                    max={120}
-                    placeholder="e.g. 34"
-                    required
-                    value={ageValue}
-                    onChange={(e) => setAgeValue(e.target.value)}
-                  />
-                </div>
+                <Field
+                  label="Age (Years) *"
+                  name="age"
+                  type="number"
+                  min={0}
+                  max={120}
+                  placeholder="e.g. 34"
+                  required
+                  value={ageValue}
+                  onChange={(e) => setAgeValue(e.target.value)}
+                />
 
                 <div className="block">
                   <label htmlFor={clinicSelectId} className="mb-1.5 block text-sm font-medium">
