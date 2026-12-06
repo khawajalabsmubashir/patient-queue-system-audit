@@ -654,10 +654,9 @@ export function PatientDashboardView() {
               <span className="text-right font-semibold text-foreground">{detailPatientName}</span>
             </div>
             <div className="flex justify-between gap-2">
-              <span className="text-muted-foreground">Age / DOB</span>
+              <span className="text-muted-foreground">Age</span>
               <span className="tabular-nums text-right font-semibold text-foreground">
                 {detailAge !== null ? `${detailAge} Years` : "—"}
-                {detailDob ? ` (${formatDateOnly(detailDob)})` : ""}
               </span>
             </div>
             <div className="flex justify-between gap-2">

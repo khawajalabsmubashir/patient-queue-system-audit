@@ -5,7 +5,7 @@ import { AppointmentStatusBadge } from "@/components/appointment-tokens";
 import { ClinicalLoading, useClinicalData } from "@/components/clinical";
 import { Btn, PageHeader } from "@/components/qc";
 import { api } from "@/api/client";
-import { formatDateOnly, formatDateTime } from "@/domain/date-format";
+import { formatDateTime } from "@/domain/date-format";
 import { ageOnDate } from "@/domain/patient-demographics";
 import { usePatientToday } from "@/hooks/use-patient-today";
 import { friendlyError } from "@/services/errors";
@@ -49,11 +49,9 @@ function AppointmentDetail() {
             </div>
           )}
           <div className="flex justify-between gap-2">
-            <span className="text-muted-foreground">Age / DOB</span>
+            <span className="text-muted-foreground">Age</span>
             <span className="font-semibold text-foreground">
-              {a.dateOfBirth
-                ? `${age !== null ? `${age} yrs ` : ""}(${formatDateOnly(a.dateOfBirth)})`
-                : "Not provided"}
+              {age !== null ? `${age} Years` : "Not provided"}
             </span>
           </div>
           <div className="flex justify-between gap-2">
