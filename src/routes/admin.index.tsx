@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { CalendarCheck, Layers, X } from "lucide-react";
+import { CalendarCheck, Layers } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/api/client";
 import { useClinicalData, ClinicalLoading } from "@/components/clinical";
@@ -10,10 +10,12 @@ import { clinicTodayKey, formatDateOnly, formatLongGreetingDate, formatTime12h }
 import { friendlyError } from "@/services/errors";
 import type { Appointment, ManagedClinic } from "@/types/local";
 import type { TodayState } from "@/types/workflow";
+import { AppointmentSlotPicker } from "@/components/appointment-slot-picker";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 
 export const Route = createFileRoute("/admin/")({ component: DoctorHomeOverview });
 
-const BAR_COLORS = ["bg-indigo-500", "bg-teal-600", "bg-amber-600", "bg-purple-500"];
+const BAR_COLORS = ["bg-primary", "bg-sky-500", "bg-amber-600", "bg-violet-500"];
 
 const DISEASE_SYNONYMS: Record<string, string[]> = {
   fever: ["febrile", "pyrexia", "temperature", "chills"],
@@ -64,7 +66,7 @@ function statusPillClass(status: string): string {
       return "bg-rose-50 text-rose-700 border-rose-200";
     case "checked_in":
     case "confirmed":
-      return "bg-teal-50 text-teal-700 border-teal-200";
+      return "bg-primary-soft text-primary border-primary/20";
     default:
       return "bg-blue-50 text-blue-700 border-blue-200";
   }
@@ -75,10 +77,6 @@ function formatStatusLabel(status: string): string {
     .replaceAll("_", " ")
     .replace(/^\w/, (ch) => ch.toUpperCase());
 }
-
-type SlotsResponse = {
-  slots: { time: string; label: string; available: boolean }[];
-};
 
 export function DoctorHomeOverview() {
   const navigate = useNavigate();
@@ -99,10 +97,6 @@ export function DoctorHomeOverview() {
 
   // Reschedule modal state
   const [rescheduleApt, setRescheduleApt] = useState<Appointment | null>(null);
-  const [rescheduleDate, setRescheduleDate] = useState(clinicTodayKey());
-  const [rescheduleTime, setRescheduleTime] = useState("");
-  const [slots, setSlots] = useState<{ time: string; label: string; available: boolean }[]>([]);
-  const [slotsLoading, setSlotsLoading] = useState(false);
   const [rescheduleBusy, setRescheduleBusy] = useState(false);
   const [rescheduleError, setRescheduleError] = useState("");
 
@@ -122,36 +116,6 @@ export function DoctorHomeOverview() {
     };
   }, []);
 
-  // Fetch available slots when reschedule modal date changes
-  useEffect(() => {
-    if (!rescheduleApt || !rescheduleDate) return;
-    let cancelled = false;
-    setSlotsLoading(true);
-    setRescheduleError("");
-    void api<SlotsResponse>(
-      `/appointments/available-slots?clinicId=${encodeURIComponent(rescheduleApt.clinicId)}&date=${encodeURIComponent(rescheduleDate)}&exclude=${encodeURIComponent(rescheduleApt.id)}`,
-    )
-      .then((res) => {
-        if (cancelled) return;
-        const available = (res.slots ?? []).filter((s) => s.available);
-        setSlots(available);
-        setRescheduleTime(available[0]?.time ?? "");
-      })
-      .catch((err) => {
-        if (!cancelled) {
-          setSlots([]);
-          setRescheduleTime("");
-          setRescheduleError(friendlyError(err));
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setSlotsLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [rescheduleApt, rescheduleDate]);
-
   const todayKey = todayRemote.data?.date ?? clinicTodayKey();
   const clinics = clinicsRemote.data ?? todayRemote.data?.clinics ?? [];
   const activeClinics = clinics.filter((c) => c.active !== false);
@@ -162,6 +126,11 @@ export function DoctorHomeOverview() {
     if (fromToday.length > 0) return fromToday;
     return allAppointments.filter((a) => a.scheduledAt.slice(0, 10) === todayKey);
   }, [todayRemote.data?.appointments, allAppointments, todayKey]);
+
+  const todayAndUpcomingAppointments = useMemo(
+    () => allAppointments.filter((appointment) => appointment.scheduledAt.slice(0, 10) >= todayKey),
+    [allAppointments, todayKey],
+  );
 
   const filteredAppointments = useMemo(() => {
     const terms = expandSearchTerms(searchQuery);
@@ -182,23 +151,26 @@ export function DoctorHomeOverview() {
   const rawDoctorName =
     brandingRemote.data?.doctor?.full_name?.trim() || profile?.fullName || "Doctor";
   const firstName = rawDoctorName.replace(/^Dr\.?\s*/i, "").split(/\s+/)[0] || "Doctor";
-  const totalAllCount = allAppointments.length || todaysAppointments.length || 1;
+  const totalAllCount = todayAndUpcomingAppointments.length || 1;
 
   const openReschedule = (apt: Appointment) => {
     setRescheduleApt(apt);
-    setRescheduleDate(apt.scheduledAt.slice(0, 10) || todayKey);
-    setRescheduleTime("");
     setRescheduleError("");
   };
 
-  const handleConfirmReschedule = async (e: React.FormEvent) => {
+  const handleConfirmReschedule = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!rescheduleApt || !rescheduleDate || !rescheduleTime) return;
+    if (!rescheduleApt) return;
+    const formData = new FormData(e.currentTarget);
+    const scheduledAt = String(formData.get("scheduledAt") ?? "");
+    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(scheduledAt)) {
+      setRescheduleError("Choose an available date and time before confirming.");
+      return;
+    }
     setRescheduleBusy(true);
     setRescheduleError("");
     try {
-      const scheduledAt = `${rescheduleDate}T${rescheduleTime}`;
-      await api(`/appointments/${encodeURIComponent(rescheduleApt.id)}/status`, {
+      await api(`/operations/appointments/${encodeURIComponent(rescheduleApt.id)}`, {
         method: "PUT",
         body: {
           status: "scheduled",
@@ -206,7 +178,7 @@ export function DoctorHomeOverview() {
         },
       });
       toast.success(
-        `Appointment rescheduled to ${formatDateOnly(rescheduleDate)} at ${formatTime12h(rescheduleTime)}`,
+        `Appointment rescheduled to ${formatDateOnly(scheduledAt.slice(0, 10))} at ${formatTime12h(scheduledAt.slice(11))}`,
       );
       setRescheduleApt(null);
       todayRemote.reload();
@@ -222,10 +194,10 @@ export function DoctorHomeOverview() {
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-2xl font-bold text-slate-900 tracking-tight">
+        <h2 className="text-2xl font-bold text-foreground tracking-tight">
           {greetingPrefix()}, Dr. {firstName}
         </h2>
-        <p className="text-sm text-slate-500 mt-0.5">
+        <p className="text-sm text-muted-foreground mt-0.5">
           {formatLongGreetingDate()} &bull; Daily Clinical Overview
         </p>
       </div>
@@ -233,57 +205,57 @@ export function DoctorHomeOverview() {
       {/* Top Row: 2 Stacked KPI Cards on Left + Clinic Distribution on Right */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
         <div className="lg:col-span-5 flex flex-col gap-5">
-          <div className="flex-1 bg-white p-6 rounded-2xl border border-slate-200/80 shadow-xs flex items-center justify-between gap-4">
+          <div className="flex-1 bg-card p-6 rounded-2xl border border-border shadow-xs flex items-center justify-between gap-4">
             <div className="min-w-0">
-              <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
+              <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
                 Today&apos;s Appointments
               </p>
-              <p className="text-3xl font-bold text-slate-900 mt-2 leading-none tabular-nums">
+              <p className="text-3xl font-bold text-foreground mt-2 leading-none tabular-nums">
                 {todaysAppointments.length}
               </p>
-              <p className="text-xs text-slate-400 mt-2">
+              <p className="mt-2 text-sm font-medium text-muted-foreground">
                 Scheduled for {formatDateOnly(todayKey)}
               </p>
             </div>
-            <div className="w-11 h-11 rounded-xl bg-teal-50 text-teal-600 flex items-center justify-center shrink-0">
+            <div className="w-11 h-11 rounded-xl bg-primary-soft text-primary flex items-center justify-center shrink-0">
               <CalendarCheck className="w-5 h-5" />
             </div>
           </div>
 
-          <div className="flex-1 bg-white p-6 rounded-2xl border border-slate-200/80 shadow-xs flex items-center justify-between gap-4">
+          <div className="flex-1 bg-card p-6 rounded-2xl border border-border shadow-xs flex items-center justify-between gap-4">
             <div className="min-w-0">
-              <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
+              <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
                 Total Appointments
               </p>
-              <p className="text-3xl font-bold text-slate-900 mt-2 leading-none tabular-nums">
-                {allAppointments.length}
+              <p className="text-3xl font-bold text-foreground mt-2 leading-none tabular-nums">
+                {todayAndUpcomingAppointments.length}
               </p>
-              <p className="text-xs text-slate-400 mt-2">
-                All past, today &amp; upcoming appointments
+              <p className="mt-2 text-sm font-medium text-muted-foreground">
+                Today and upcoming appointments
               </p>
             </div>
-            <div className="w-11 h-11 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+            <div className="w-11 h-11 rounded-xl bg-primary-soft text-primary flex items-center justify-center shrink-0">
               <Layers className="w-5 h-5" />
             </div>
           </div>
         </div>
 
-        <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200/80 shadow-xs p-6 flex flex-col justify-between">
+        <div className="lg:col-span-7 bg-card rounded-2xl border border-border shadow-xs p-6 flex flex-col justify-between">
           <div className="flex items-center justify-between gap-3">
             <div>
               <div className="flex items-center gap-2">
-                <h3 className="font-bold text-slate-900 text-lg">Clinic Distribution</h3>
-                <span className="text-[11px] font-medium text-slate-400 bg-slate-100 px-2 py-0.5 rounded-full">
+                <h3 className="font-bold text-foreground text-lg">Clinic Distribution</h3>
+                <span className="text-xs font-medium text-muted-foreground bg-muted px-2 py-0.5 rounded-full">
                   Share of workload
                 </span>
               </div>
-              <p className="text-xs text-slate-500 mt-0.5">
+              <p className="text-sm font-medium text-muted-foreground mt-1">
                 Appointment allocation across your associated clinics
               </p>
             </div>
             <Link
               to="/admin/clinics"
-              className="text-xs font-semibold text-teal-700 hover:text-teal-800 bg-teal-50 px-3 py-1.5 rounded-lg transition shrink-0"
+              className="text-xs font-semibold text-primary hover:text-primary-hover bg-primary-soft px-3 py-1.5 rounded-lg transition shrink-0"
             >
               Manage Schedules
             </Link>
@@ -291,39 +263,39 @@ export function DoctorHomeOverview() {
 
           <div className="mt-5 space-y-4">
             {activeClinics.length === 0 ? (
-              <p className="text-xs text-slate-400">
+              <p className="text-sm font-medium text-muted-foreground">
                 No active clinics configured yet. Add a clinic under Clinics &amp; Schedule.
               </p>
             ) : (
               activeClinics.map((clinic, idx) => {
                 const countToday = todaysAppointments.filter((a) => a.clinicId === clinic.id).length;
-                const totalClinic = allAppointments.filter((a) => a.clinicId === clinic.id).length;
+                const totalClinic = todayAndUpcomingAppointments.filter((a) => a.clinicId === clinic.id).length;
                 const pct = Math.round((totalClinic / totalAllCount) * 100);
-                const barColor = BAR_COLORS[idx % BAR_COLORS.length] ?? "bg-teal-600";
+                const barColor = BAR_COLORS[idx % BAR_COLORS.length] ?? "bg-primary";
 
                 return (
                   <div key={clinic.id} className="group">
                     <div className="flex items-center justify-between gap-3 mb-1.5">
                       <div className="min-w-0">
-                        <span className="text-sm font-semibold text-slate-900 block truncate">
+                        <span className="text-sm font-semibold text-foreground block truncate">
                           {clinic.name}
                         </span>
-                        <span className="text-[11px] text-slate-400">
+                        <span className="text-xs font-medium text-muted-foreground">
                           {formatTime12h(clinic.openingTime)} – {formatTime12h(clinic.closingTime)}
                         </span>
                       </div>
-                      <span className="text-xs font-semibold text-teal-700 bg-teal-50 px-2.5 py-1 rounded-lg shrink-0">
+                      <span className="text-xs font-semibold text-primary bg-primary-soft px-2.5 py-1 rounded-lg shrink-0">
                         {countToday} today
                       </span>
                     </div>
                     <div className="flex items-center gap-3">
-                      <div className="flex-1 h-4 bg-slate-100 rounded-md overflow-hidden p-0.5">
+                      <div className="flex-1 h-4 bg-muted rounded-md overflow-hidden p-0.5">
                         <div
                           className={`h-full ${barColor} rounded-sm transition-all duration-500`}
                           style={{ width: `${Math.max(pct, 6)}%` }}
                         />
                       </div>
-                      <span className="text-xs font-bold text-slate-700 w-10 text-right tabular-nums">
+                      <span className="text-xs font-bold text-foreground w-10 text-right tabular-nums">
                         {pct}%
                       </span>
                     </div>
@@ -336,11 +308,11 @@ export function DoctorHomeOverview() {
       </div>
 
       {/* Today's Appointments Table */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
-        <div className="px-5 py-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+      <div className="bg-card rounded-2xl border border-border shadow-xs overflow-hidden">
+        <div className="px-5 py-4 border-b border-border flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div>
-            <h3 className="font-semibold text-slate-900 text-base">Today&apos;s Appointments</h3>
-            <p className="text-xs text-slate-500">
+            <h3 className="font-semibold text-foreground text-base">Today&apos;s Appointments</h3>
+            <p className="text-sm font-medium text-muted-foreground">
               Examine patients directly or reschedule pending visits to an available slot
             </p>
           </div>
@@ -350,12 +322,12 @@ export function DoctorHomeOverview() {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search disease (e.g., fever)..."
-              className="text-xs bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-slate-700 placeholder:text-slate-400 focus:outline-none focus:border-teal-500"
+              className="text-xs bg-muted border border-border rounded-xl px-3.5 py-2 text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-ring"
             />
             <select
               value={clinicFilter}
               onChange={(e) => setClinicFilter(e.target.value)}
-              className="text-xs font-medium bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-700 focus:outline-none focus:border-teal-500"
+              className="text-xs font-medium bg-muted border border-border rounded-xl px-3 py-2 text-foreground focus:outline-none focus:border-ring"
             >
               <option value="all">All Clinics ({todaysAppointments.length})</option>
               {activeClinics.map((c) => {
@@ -373,7 +345,7 @@ export function DoctorHomeOverview() {
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="bg-slate-50/70 border-b border-slate-100 text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
+              <tr className="bg-muted/70 border-b border-border text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
                 <th className="py-3 px-5">Time</th>
                 <th className="py-3 px-5">Patient</th>
                 <th className="py-3 px-5">Clinic</th>
@@ -381,26 +353,26 @@ export function DoctorHomeOverview() {
                 <th className="py-3 px-5 text-right">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 text-sm">
+            <tbody className="divide-y divide-border text-sm">
               {filteredAppointments.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="py-8 text-center text-xs text-slate-400">
+                  <td colSpan={5} className="py-8 text-center text-xs text-muted-foreground">
                     No appointments scheduled for today.
                   </td>
                 </tr>
               ) : (
                 filteredAppointments.map((apt) => (
-                  <tr key={apt.id} className="hover:bg-slate-50/80 transition">
-                    <td className="py-3.5 px-5 font-semibold text-slate-900 whitespace-nowrap tabular-nums">
+                  <tr key={apt.id} className="hover:bg-muted/80 transition">
+                    <td className="py-3.5 px-5 font-semibold text-foreground whitespace-nowrap tabular-nums">
                       {formatTime12h(apt.scheduledAt)}
                     </td>
                     <td className="py-3.5 px-5">
-                      <p className="font-semibold text-slate-900">{apt.patientName}</p>
+                      <p className="font-semibold text-foreground">{apt.patientName}</p>
                       {apt.reason && (
-                        <p className="text-xs text-slate-500 line-clamp-1 max-w-xs">{apt.reason}</p>
+                        <p className="text-xs text-muted-foreground line-clamp-1 max-w-xs">{apt.reason}</p>
                       )}
                     </td>
-                    <td className="py-3.5 px-5 text-xs text-slate-600">{apt.clinicName}</td>
+                    <td className="py-3.5 px-5 text-xs text-muted-foreground">{apt.clinicName}</td>
                     <td className="py-3.5 px-5">
                       <span
                         className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border ${statusPillClass(apt.status)}`}
@@ -413,7 +385,7 @@ export function DoctorHomeOverview() {
                         <button
                           type="button"
                           onClick={() => openReschedule(apt)}
-                          className="px-3.5 py-1.5 text-xs font-semibold text-white bg-teal-600 hover:bg-teal-700 rounded-lg transition shadow-xs"
+                          className="px-3.5 py-1.5 text-xs font-semibold text-white bg-primary hover:bg-primary-hover rounded-lg transition shadow-xs"
                         >
                           Reschedule
                         </button>
@@ -426,7 +398,7 @@ export function DoctorHomeOverview() {
                             search: { patientId: apt.patientId, appointmentId: apt.id } as never,
                           })
                         }
-                        className="px-3.5 py-1.5 text-xs font-semibold text-white bg-teal-600 hover:bg-teal-700 rounded-lg transition shadow-xs"
+                        className="px-3.5 py-1.5 text-xs font-semibold text-white bg-primary hover:bg-primary-hover rounded-lg transition shadow-xs"
                       >
                         Examine &amp; Prescribe
                       </button>
@@ -439,84 +411,59 @@ export function DoctorHomeOverview() {
         </div>
       </div>
 
-      {/* Reschedule Appointment Modal */}
-      {rescheduleApt && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full shadow-xl border border-slate-200 overflow-hidden">
-            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
-              <div>
-                <h3 className="font-bold text-slate-900 text-lg">Reschedule Appointment</h3>
-                <p className="text-xs text-slate-500">
-                  {rescheduleApt.patientName} &bull; Current:{" "}
-                  {formatDateOnly(rescheduleApt.scheduledAt)} at{" "}
-                  {formatTime12h(rescheduleApt.scheduledAt)}
+      <Dialog
+        open={!!rescheduleApt}
+        onOpenChange={(open) => {
+          if (!open) {
+            setRescheduleApt(null);
+            setRescheduleError("");
+          }
+        }}
+      >
+        <DialogContent className="max-w-md">
+          <DialogTitle>Reschedule Appointment</DialogTitle>
+          <DialogDescription>
+            {rescheduleApt && (
+              <>
+                {rescheduleApt.patientName} · Current appointment: {" "}
+                {formatDateOnly(rescheduleApt.scheduledAt)} at {formatTime12h(rescheduleApt.scheduledAt)}
+              </>
+            )}
+          </DialogDescription>
+          {rescheduleApt && (
+            <form onSubmit={handleConfirmReschedule} className="space-y-4">
+              <AppointmentSlotPicker
+                key={rescheduleApt.id}
+                clinicId={rescheduleApt.clinicId}
+                exclude={rescheduleApt.id}
+                defaultValue={rescheduleApt.scheduledAt}
+                variant="portal"
+              />
+              {rescheduleError && (
+                <p role="alert" className="text-sm font-medium text-destructive">
+                  {rescheduleError}
                 </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setRescheduleApt(null)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <form onSubmit={handleConfirmReschedule} className="p-6 space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">New Date</label>
-                <input
-                  type="date"
-                  min={todayKey}
-                  value={rescheduleDate}
-                  onChange={(e) => setRescheduleDate(e.target.value)}
-                  required
-                  className="w-full px-3.5 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-teal-500"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Available Time Slot
-                </label>
-                <select
-                  value={rescheduleTime}
-                  onChange={(e) => setRescheduleTime(e.target.value)}
-                  disabled={slotsLoading || slots.length === 0}
-                  required
-                  className="w-full px-3.5 py-2 border border-slate-200 rounded-xl text-sm bg-white focus:outline-none focus:border-teal-500"
-                >
-                  {slotsLoading ? (
-                    <option value="">Loading slots…</option>
-                  ) : slots.length === 0 ? (
-                    <option value="">No available slots on this date</option>
-                  ) : (
-                    slots.map((s) => (
-                      <option key={s.time} value={s.time}>
-                        {s.label}
-                      </option>
-                    ))
-                  )}
-                </select>
-              </div>
-              {rescheduleError && <p className="text-xs text-rose-600">{rescheduleError}</p>}
-              <div className="pt-2 flex justify-end gap-2">
+              )}
+              <div className="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:justify-end">
                 <button
                   type="button"
                   onClick={() => setRescheduleApt(null)}
-                  className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl transition"
+                  className="inline-flex h-10 items-center justify-center rounded-lg border border-border bg-card px-4 text-sm font-medium text-foreground transition hover:bg-muted"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  disabled={rescheduleBusy || !rescheduleTime}
-                  className="px-4 py-2 text-xs font-semibold text-white bg-teal-600 hover:bg-teal-700 disabled:opacity-50 rounded-xl shadow-xs transition"
+                  disabled={rescheduleBusy}
+                  className="inline-flex h-10 items-center justify-center rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground shadow-soft transition hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {rescheduleBusy ? "Saving…" : "Confirm Reschedule"}
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

@@ -7,8 +7,7 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
-  Stethoscope,
-  UserCog,
+  ShieldCheck,
 } from "lucide-react";
 import { ProtectedRoute } from "@/components/protected-route";
 import { useClinicalData, prefetchClinicalData } from "@/components/clinical";
@@ -16,6 +15,8 @@ import { useAuth } from "@/providers/auth-provider";
 import { useClinicContext } from "@/providers/clinic-provider";
 import { logout } from "@/services/auth";
 import { runAction } from "@/services/queue";
+import { Logo } from "@/components/qc";
+import { NotificationCenter } from "@/components/notification-center";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -26,6 +27,14 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import {
   Sheet,
   SheetContent,
@@ -47,8 +56,6 @@ type BrandingResponse = {
   doctor?: {
     full_name?: string;
     specialty?: string;
-    phone?: string;
-    email?: string;
   };
 };
 
@@ -87,12 +94,19 @@ function prefetchRoute(to: string, clinicId: string) {
 function DoctorNav({
   clinicId,
   onNavigate,
+  orientation = "horizontal",
 }: {
   clinicId: string;
   onNavigate?: () => void;
+  orientation?: "horizontal" | "vertical";
 }) {
+  const horizontal = orientation === "horizontal";
+
   return (
-    <nav className="p-3.5 space-y-1">
+    <nav
+      aria-label="Doctor workspace"
+      className={horizontal ? "hidden xl:flex items-center gap-1" : "flex flex-col gap-1 p-3"}
+    >
       {navItems.map((item) => (
         <Link
           key={item.to}
@@ -101,12 +115,16 @@ function DoctorNav({
           onMouseEnter={() => prefetchRoute(item.to, clinicId)}
           onFocus={() => prefetchRoute(item.to, clinicId)}
           activeOptions={{ exact: "exact" in item }}
-          className="flex w-full items-center gap-3 rounded-xl px-3.5 py-3 text-left text-sm font-medium text-slate-600 transition-all hover:bg-slate-50"
+          className={
+            horizontal
+              ? "flex min-h-10 items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-semibold text-muted-foreground transition hover:bg-muted hover:text-foreground 2xl:px-3 2xl:text-sm"
+              : "flex min-h-11 w-full items-center gap-3 rounded-xl px-3.5 py-3 text-left text-sm font-medium text-muted-foreground transition hover:bg-muted hover:text-foreground"
+          }
           activeProps={{
-            className: "!bg-teal-50 !text-teal-700 !font-semibold",
+            className: "!bg-primary-soft !text-primary !font-semibold",
           }}
         >
-          <item.icon className="size-4 shrink-0" />
+          <item.icon className="size-4 shrink-0" aria-hidden="true" />
           <span>{item.label}</span>
         </Link>
       ))}
@@ -133,146 +151,115 @@ function DoctorShell() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [confirmLogout, setConfirmLogout] = useState(false);
 
-  const doctorName =
-    branding.data?.doctor?.full_name?.trim() || profile?.fullName || "Doctor";
-  const doctorSpecialty =
-    branding.data?.doctor?.specialty?.trim() || "Clinical Workspace";
+  const doctorName = branding.data?.doctor?.full_name?.trim() || profile?.fullName || "Doctor";
+  const doctorSpecialty = branding.data?.doctor?.specialty?.trim() || "Clinical Workspace";
   const initials = initialsFor(doctorName);
 
   return (
-    <div className="min-h-screen flex flex-col lg:flex-row bg-slate-50 text-slate-800 antialiased">
-      {/* Mobile Top Header */}
-      <header className="lg:hidden bg-white border-b border-slate-200 px-4 py-3 flex items-center justify-between sticky top-0 z-30">
-        <div className="flex items-center gap-2.5">
-          <div className="w-9 h-9 rounded-xl bg-teal-600 text-white flex items-center justify-center shadow-sm">
-            <Stethoscope className="w-5 h-5" />
+    <div className="flex min-h-screen min-h-dvh flex-col overflow-x-clip bg-background text-foreground antialiased">
+      <header className="sticky top-0 z-30 border-b border-border bg-card/95 backdrop-blur print:hidden">
+        <div className="mx-auto w-full max-w-7xl px-3 sm:px-6 xl:px-8">
+          <div className="flex min-h-16 items-center justify-between gap-2 sm:min-h-[72px] sm:gap-4">
+            <Link to="/admin" className="min-w-0 shrink">
+              <Logo subtitle="Doctor workspace" />
+            </Link>
+
+            <DoctorNav clinicId={primaryClinicId} />
+
+            <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+              <NotificationCenter />
+
+              <DropdownMenu modal={false}>
+                <DropdownMenuTrigger asChild>
+                  <button
+                    type="button"
+                    aria-label="Profile menu"
+                    className="grid size-9 shrink-0 place-items-center rounded-full bg-primary text-xs font-bold text-primary-foreground shadow-xs transition hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 sm:size-10 sm:text-sm"
+                  >
+                    {initials}
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-64 rounded-xl p-1.5">
+                  <DropdownMenuLabel className="px-2.5 py-2">
+                    <p className="truncate text-sm font-semibold text-foreground">{doctorName}</p>
+                    <p className="truncate text-xs font-normal text-muted-foreground">
+                      {profile?.email || doctorSpecialty}
+                    </p>
+                  </DropdownMenuLabel>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem asChild>
+                    <Link
+                      to="/admin/account"
+                      className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-sm"
+                    >
+                      <ShieldCheck className="size-4 text-primary" aria-hidden="true" />
+                      Profile &amp; Account
+                    </Link>
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    onSelect={() => setConfirmLogout(true)}
+                    className="cursor-pointer rounded-lg px-2.5 py-2 text-sm font-medium text-destructive focus:bg-destructive/10 focus:text-destructive"
+                  >
+                    <LogOut className="size-4" aria-hidden="true" />
+                    Sign Out
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+
+              <button
+                type="button"
+                aria-label="Open admin navigation"
+                aria-expanded={mobileMenuOpen}
+                onClick={() => setMobileMenuOpen(true)}
+                className="grid size-9 shrink-0 place-items-center rounded-lg text-muted-foreground transition hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring xl:hidden"
+              >
+                <Menu className="size-5" aria-hidden="true" />
+              </button>
+            </div>
           </div>
-          <div>
-            <span className="font-bold text-slate-900 text-lg tracking-tight">MedFlow</span>
-            <span className="text-[11px] font-medium bg-teal-50 text-teal-700 px-1.5 py-0.5 rounded-md ml-1">
-              Doctor
-            </span>
-          </div>
-        </div>
-        <div className="flex items-center gap-1.5">
-          <Link
-            to="/admin/account"
-            className="py-1.5 px-2.5 rounded-xl text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 transition flex items-center gap-1"
-          >
-            <UserCog className="w-3.5 h-3.5 text-teal-600" />
-            <span>Profile</span>
-          </Link>
-          <button
-            type="button"
-            onClick={() => setConfirmLogout(true)}
-            className="py-1.5 px-2.5 rounded-xl text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 transition flex items-center gap-1"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            <span>Logout</span>
-          </button>
-          <button
-            type="button"
-            aria-label="Open navigation"
-            onClick={() => setMobileMenuOpen(true)}
-            className="p-2 rounded-xl text-slate-600 hover:bg-slate-100 transition"
-          >
-            <Menu className="w-5 h-5" />
-          </button>
         </div>
       </header>
 
-      {/* Desktop Left Sidebar */}
-      <aside className="hidden lg:flex lg:sticky lg:top-0 lg:h-screen w-64 shrink-0 flex-col justify-between bg-white border-r border-slate-200">
-        <div>
-          <div className="h-16 px-6 flex items-center gap-3 border-b border-slate-100">
-            <div className="w-9 h-9 rounded-xl bg-teal-600 text-white flex items-center justify-center shadow-sm">
-              <Stethoscope className="w-5 h-5" />
-            </div>
-            <div>
-              <h1 className="font-bold text-slate-900 text-lg leading-none">MedFlow</h1>
-              <p className="text-xs text-slate-400 mt-1">Clinical Workspace</p>
-            </div>
-          </div>
-          <DoctorNav clinicId={primaryClinicId} />
-        </div>
-
-        <div className="p-4 border-t border-slate-100">
-          <div className="flex items-center gap-3 p-2.5 rounded-xl bg-slate-50 border border-slate-200/70">
-            <div className="w-9 h-9 rounded-full bg-teal-100 text-teal-700 font-bold text-sm flex items-center justify-center shrink-0">
-              {initials}
-            </div>
-            <div className="min-w-0 flex-1">
-              <p className="text-sm font-semibold text-slate-900 truncate">{doctorName}</p>
-              <p className="text-xs text-slate-500 truncate">{doctorSpecialty}</p>
-            </div>
-          </div>
-        </div>
-      </aside>
-
-      {/* Mobile Sidebar Sheet */}
       <Sheet open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
-        <SheetContent side="left" className="w-64 bg-white p-0">
-          <SheetHeader className="h-16 px-6 flex flex-row items-center gap-3 border-b border-slate-100 text-left">
-            <div className="w-9 h-9 rounded-xl bg-teal-600 text-white flex items-center justify-center shadow-sm">
-              <Stethoscope className="w-5 h-5" />
-            </div>
-            <div>
-              <SheetTitle className="font-bold text-slate-900 text-lg leading-none">
-                MedFlow
-              </SheetTitle>
-              <SheetDescription className="text-xs text-slate-400 mt-1">
-                Clinical Workspace
-              </SheetDescription>
-            </div>
+        <SheetContent side="left" className="w-[min(20rem,calc(100vw-2rem))] bg-card p-0">
+          <SheetHeader className="border-b border-border px-5 py-4 text-left">
+            <SheetTitle className="font-semibold text-foreground">Doctor workspace</SheetTitle>
+            <SheetDescription className="sr-only">
+              Navigate the doctor workspace.
+            </SheetDescription>
           </SheetHeader>
           <DoctorNav
             clinicId={primaryClinicId}
+            orientation="vertical"
             onNavigate={() => setMobileMenuOpen(false)}
           />
         </SheetContent>
       </Sheet>
 
-      {/* Main Content */}
-      <div className="flex-1 min-w-0 flex flex-col">
-        <div className="hidden lg:flex items-center justify-end gap-2.5 px-8 pt-5">
-          <Link
-            to="/admin/account"
-            className="py-2 px-3.5 rounded-xl text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 transition flex items-center gap-1.5 shadow-xs"
-          >
-            <UserCog className="w-3.5 h-3.5 text-teal-600 shrink-0" />
-            <span>Profile</span>
-          </Link>
-          <button
-            type="button"
-            onClick={() => setConfirmLogout(true)}
-            className="py-2 px-3.5 rounded-xl text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200/70 transition flex items-center gap-1.5"
-          >
-            <LogOut className="w-3.5 h-3.5 shrink-0" />
-            <span>Logout</span>
-          </button>
-        </div>
-
-        <main
-          id="main-content"
-          tabIndex={-1}
-          className="flex-1 min-w-0 max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-4 lg:py-5"
-        >
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="mx-auto flex w-full min-w-0 max-w-7xl flex-1 px-4 py-5 sm:px-6 sm:py-6 xl:px-8"
+      >
+        <div className="w-full min-w-0">
           <Outlet />
-        </main>
-      </div>
+        </div>
+      </main>
 
-      {/* Sign Out Confirmation */}
       <AlertDialog open={confirmLogout} onOpenChange={setConfirmLogout}>
-        <AlertDialogContent className="max-w-[calc(100vw-2rem)] rounded-2xl sm:max-w-md">
+        <AlertDialogContent className="w-[calc(100%-2rem)] max-w-md rounded-2xl">
           <AlertDialogHeader>
             <AlertDialogTitle>Sign out of Doctor Panel?</AlertDialogTitle>
             <AlertDialogDescription>
-              Any unsaved changes in an open form will be lost. You will need to sign in again to access the clinical workspace.
+              Any unsaved changes in an open form will be lost. You will need to sign in again to
+              access the clinical workspace.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:opacity-90"
               onClick={() => {
                 setConfirmLogout(false);
                 void runAction(logout, "Signed out.");

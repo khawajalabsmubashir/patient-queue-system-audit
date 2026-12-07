@@ -3,7 +3,8 @@ import { createFileRoute } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { api } from "@/api/client";
 import { ClinicalLoading, invalidateClinicalCache, useClinicalData } from "@/components/clinical";
-import { validatePassword } from "@/domain/input-validation";
+import { AccountSecurityPanel } from "@/components/final-operations";
+import { Btn, Field, PageHeader } from "@/components/qc";
 import { useAuth } from "@/providers/auth-provider";
 import { useClinicContext } from "@/providers/clinic-provider";
 import { friendlyError } from "@/services/errors";
@@ -58,11 +59,6 @@ function DoctorProfileAccount() {
   const [email, setEmail] = useState("");
   const [savingProfile, setSavingProfile] = useState(false);
 
-  const [currentPassword, setCurrentPassword] = useState("");
-  const [newPassword, setNewPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
-  const [savingPassword, setSavingPassword] = useState(false);
-
   useEffect(() => {
     const doc = branding.data?.doctor;
     setFullName(doc?.full_name || profile?.fullName || "");
@@ -71,7 +67,7 @@ function DoctorProfileAccount() {
     setEmail(doc?.email || profile?.email || "");
   }, [branding.data, profile]);
 
-  const handleSaveProfile = async (e: React.FormEvent) => {
+  const handleSaveProfile = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!primaryClinicId) {
       toast.error("Create at least one clinic before saving profile details.");
@@ -112,37 +108,6 @@ function DoctorProfileAccount() {
     }
   };
 
-  const handleChangePassword = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const check = validatePassword(newPassword, 12);
-    if (!check.ok) {
-      toast.error(check.error);
-      return;
-    }
-    if (newPassword !== confirmPassword) {
-      toast.error("New password and confirmation do not match.");
-      return;
-    }
-    if (newPassword === currentPassword) {
-      toast.error("New password must differ from current password.");
-      return;
-    }
-    setSavingPassword(true);
-    try {
-      await api("/account/password", {
-        method: "PUT",
-        body: { currentPassword, newPassword },
-      });
-      setCurrentPassword("");
-      setNewPassword("");
-      setConfirmPassword("");
-      toast.success("Password updated successfully");
-    } catch (err) {
-      toast.error(friendlyError(err));
-    } finally {
-      setSavingPassword(false);
-    }
-  };
 
   if (primaryClinicId && !branding.data && branding.error) {
     return <ClinicalLoading error={branding.error} retry={branding.reload} />;
@@ -151,146 +116,67 @@ function DoctorProfileAccount() {
   const initials = initialsFor(fullName || profile?.fullName || "DR");
 
   return (
-    <div className="max-w-4xl mx-auto space-y-6">
-      {/* Card 1: Personal Details */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-6 sm:p-8">
-        <div className="flex items-center gap-3.5 pb-6 border-b border-slate-100">
-          <div className="w-11 h-11 rounded-xl bg-teal-700 text-white font-bold text-sm flex items-center justify-center shrink-0">
+    <div className="space-y-6">
+      <PageHeader
+        title="Profile & account"
+        sub="Manage your doctor profile and account security settings."
+      />
+
+      <section className="surface space-y-6 p-5 sm:p-7">
+        <div className="flex min-w-0 items-center gap-3.5 border-b border-border pb-5">
+          <div className="grid size-11 shrink-0 place-items-center rounded-xl bg-primary text-sm font-bold text-primary-foreground">
             {initials}
           </div>
-          <div>
-            <h2 className="text-lg font-bold text-slate-900">Personal Details</h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              {specialty || "Clinical Specialist"} &bull; {email}
+          <div className="min-w-0">
+            <h2 className="text-lg font-semibold text-foreground">Personal Details</h2>
+            <p className="mt-0.5 break-words text-sm text-muted-foreground">
+              {specialty || "Clinical Specialist"}
+              {email ? ` · ${email}` : ""}
             </p>
           </div>
         </div>
 
-        <form onSubmit={handleSaveProfile} className="mt-6 space-y-5">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-5">
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-2">Full Name</label>
-              <input
-                type="text"
-                required
-                value={fullName}
-                onChange={(e) => setFullName(e.target.value)}
-                className="w-full px-4 py-3 border border-slate-200 rounded-xl text-sm text-slate-800 focus:outline-none focus:border-teal-600"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-2">
-                Phone Number
-              </label>
-              <input
-                type="text"
-                required
-                value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-                className="w-full px-4 py-3 border border-slate-200 rounded-xl text-sm text-slate-800 focus:outline-none focus:border-teal-600"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-2">Specialty</label>
-              <input
-                type="text"
-                required
-                value={specialty}
-                onChange={(e) => setSpecialty(e.target.value)}
-                className="w-full px-4 py-3 border border-slate-200 rounded-xl text-sm text-slate-800 focus:outline-none focus:border-teal-600"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-2">
-                Email Address
-              </label>
-              <input
-                type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                className="w-full px-4 py-3 border border-slate-200 rounded-xl text-sm text-slate-800 focus:outline-none focus:border-teal-600"
-              />
-            </div>
+        <form onSubmit={handleSaveProfile} className="space-y-5">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-x-6 sm:gap-y-5">
+            <Field
+              label="Full name"
+              type="text"
+              required
+              value={fullName}
+              onChange={(e) => setFullName(e.target.value)}
+            />
+            <Field
+              label="Phone number"
+              type="tel"
+              required
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+            />
+            <Field
+              label="Specialty"
+              type="text"
+              required
+              value={specialty}
+              onChange={(e) => setSpecialty(e.target.value)}
+            />
+            <Field
+              label="Email address"
+              type="email"
+              required
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+            />
           </div>
 
-          <div className="pt-2 flex justify-end">
-            <button
-              type="submit"
-              disabled={savingProfile}
-              className="px-5 py-2.5 bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white text-sm font-semibold rounded-xl shadow-xs transition"
-            >
-              {savingProfile ? "Saving…" : "Save Personal Details"}
-            </button>
+          <div className="flex justify-end border-t border-border pt-4">
+            <Btn type="submit" disabled={savingProfile}>
+              {savingProfile ? "Saving…" : "Save personal details"}
+            </Btn>
           </div>
         </form>
-      </div>
+      </section>
 
-      {/* Card 2: Account Security / Change Password */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-6 sm:p-8">
-        <div className="pb-5 border-b border-slate-100">
-          <h3 className="text-lg font-bold text-slate-900">Account Security</h3>
-          <p className="text-xs text-slate-500 mt-1">
-            Update your password to keep your account protected (minimum 12 characters).
-          </p>
-        </div>
-
-        <form onSubmit={handleChangePassword} className="mt-6 space-y-5">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-5">
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-2">
-                Current Password
-              </label>
-              <input
-                type="password"
-                required
-                value={currentPassword}
-                onChange={(e) => setCurrentPassword(e.target.value)}
-                placeholder="Enter current password"
-                className="w-full px-4 py-3 border border-slate-200 rounded-xl text-sm text-slate-800 focus:outline-none focus:border-teal-600"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-2">
-                New Password
-              </label>
-              <input
-                type="password"
-                minLength={12}
-                required
-                value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-                placeholder="Enter new password"
-                className="w-full px-4 py-3 border border-slate-200 rounded-xl text-sm text-slate-800 focus:outline-none focus:border-teal-600"
-              />
-            </div>
-            <div className="md:col-span-2">
-              <label className="block text-xs font-semibold text-slate-700 mb-2">
-                Confirm New Password
-              </label>
-              <input
-                type="password"
-                minLength={12}
-                required
-                value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
-                placeholder="Re-enter new password"
-                className="w-full px-4 py-3 border border-slate-200 rounded-xl text-sm text-slate-800 focus:outline-none focus:border-teal-600"
-              />
-            </div>
-          </div>
-
-          <div className="pt-2 flex justify-end">
-            <button
-              type="submit"
-              disabled={savingPassword}
-              className="px-5 py-2.5 bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white text-sm font-semibold rounded-xl shadow-xs transition"
-            >
-              {savingPassword ? "Updating…" : "Update Password"}
-            </button>
-          </div>
-        </form>
-      </div>
+      <AccountSecurityPanel embedded />
     </div>
   );
 }

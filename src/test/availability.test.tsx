@@ -48,6 +48,36 @@ it("slot picker uses only backend times and preserves normalized submission valu
   expect(screen.queryByText("1:00 PM")).toBeNull();
 });
 
+it("slot picker requests backend availability while excluding the appointment being rescheduled", async () => {
+  fixture.api.mockResolvedValue({
+    slots: [
+      { value: "2030-01-07T11:00", label: "11:00 AM" },
+      { value: "2030-01-07T14:00", label: "2:00 PM" },
+    ],
+  });
+  const { container } = render(
+    <form>
+      <AppointmentSlotPicker
+        clinicId="northstar"
+        exclude="appointment-to-move"
+        defaultValue="2030-01-07T11:00"
+        variant="portal"
+      />
+    </form>,
+  );
+
+  await waitFor(() => expect(screen.getByLabelText("Preferred Time *")).not.toBeDisabled());
+  expect(screen.getByLabelText("Appointment Date *")).toHaveValue("2030-01-07");
+  expect(screen.getByRole("combobox", { name: "Preferred Time" })).toHaveTextContent("11:00 AM");
+  expect(new FormData(container.querySelector("form")!).get("scheduledAt")).toBe(
+    "2030-01-07T11:00",
+  );
+  expect(fixture.api).toHaveBeenCalledWith(
+    "/appointments/available-slots?clinicId=northstar&date=2030-01-07&exclude=appointment-to-move",
+    expect.anything(),
+  );
+});
+
 it("slot picker clears selection when date changes and shows no availability", async () => {
   fixture.api
     .mockResolvedValueOnce({ slots: [{ value: "2030-01-07T10:30", label: "10:30 AM" }] })
