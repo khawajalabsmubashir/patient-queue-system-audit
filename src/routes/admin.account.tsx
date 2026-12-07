@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
-import { createFileRoute } from "@tanstack/react-router";
-import { toast } from "sonner";
+import { useEffect, useState, type FormEvent } from "react";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { ArrowLeft } from "lucide-react";
 import { api } from "@/api/client";
 import { ClinicalLoading, invalidateClinicalCache, useClinicalData } from "@/components/clinical";
 import { AccountSecurityPanel } from "@/components/final-operations";
@@ -58,6 +58,8 @@ function DoctorProfileAccount() {
   const [specialty, setSpecialty] = useState("");
   const [email, setEmail] = useState("");
   const [savingProfile, setSavingProfile] = useState(false);
+  const [profileMessage, setProfileMessage] = useState("");
+  const [profileError, setProfileError] = useState("");
 
   useEffect(() => {
     const doc = branding.data?.doctor;
@@ -67,10 +69,12 @@ function DoctorProfileAccount() {
     setEmail(doc?.email || profile?.email || "");
   }, [branding.data, profile]);
 
-  const handleSaveProfile = async (e: React.FormEvent<HTMLFormElement>) => {
+  const handleSaveProfile = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    setProfileError("");
+    setProfileMessage("");
     if (!primaryClinicId) {
-      toast.error("Create at least one clinic before saving profile details.");
+      setProfileError("Create at least one clinic before saving profile details.");
       return;
     }
     setSavingProfile(true);
@@ -98,16 +102,15 @@ function DoctorProfileAccount() {
           },
         },
       });
-      toast.success("Profile details updated");
+      setProfileMessage("Personal details updated.");
       invalidateClinicalCache("/admin/branding");
       branding.reload();
     } catch (err) {
-      toast.error(friendlyError(err));
+      setProfileError(friendlyError(err));
     } finally {
       setSavingProfile(false);
     }
   };
-
 
   if (primaryClinicId && !branding.data && branding.error) {
     return <ClinicalLoading error={branding.error} retry={branding.reload} />;
@@ -116,51 +119,58 @@ function DoctorProfileAccount() {
   const initials = initialsFor(fullName || profile?.fullName || "DR");
 
   return (
-    <div className="space-y-6">
+    <div className="mx-auto max-w-3xl space-y-6">
+      <div className="mb-2">
+        <Link
+          to="/admin"
+          className="inline-flex items-center gap-1.5 text-sm font-medium text-primary hover:underline"
+        >
+          <ArrowLeft className="size-4" aria-hidden="true" />
+          Back to overview
+        </Link>
+      </div>
+
       <PageHeader
-        title="Profile & account"
-        sub="Manage your doctor profile and account security settings."
+        title="Profile & Account"
+        sub="Manage your clinical identity and account security."
       />
 
-      <section className="surface space-y-6 p-5 sm:p-7">
-        <div className="flex min-w-0 items-center gap-3.5 border-b border-border pb-5">
-          <div className="grid size-11 shrink-0 place-items-center rounded-xl bg-primary text-sm font-bold text-primary-foreground">
+      {/* Card 1: Personal Details */}
+      <section className="surface p-5 sm:p-6">
+        <div className="flex items-center gap-3.5 border-b border-border pb-5">
+          <div className="grid size-12 shrink-0 place-items-center rounded-xl bg-primary text-sm font-bold text-primary-foreground">
             {initials}
           </div>
           <div className="min-w-0">
-            <h2 className="text-lg font-semibold text-foreground">Personal Details</h2>
-            <p className="mt-0.5 break-words text-sm text-muted-foreground">
-              {specialty || "Clinical Specialist"}
-              {email ? ` · ${email}` : ""}
+            <h2 className="text-base font-bold text-foreground">Personal Details</h2>
+            <p className="truncate text-sm font-medium text-muted-foreground">
+              {specialty || "Clinical Specialist"} &bull; {email}
             </p>
           </div>
         </div>
 
-        <form onSubmit={handleSaveProfile} className="space-y-5">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-x-6 sm:gap-y-5">
+        <form onSubmit={handleSaveProfile} className="mt-5 space-y-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Field
-              label="Full name"
-              type="text"
+              label="Full Name"
               required
               value={fullName}
               onChange={(e) => setFullName(e.target.value)}
             />
             <Field
-              label="Phone number"
-              type="tel"
+              label="Phone Number"
               required
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
             />
             <Field
               label="Specialty"
-              type="text"
               required
               value={specialty}
               onChange={(e) => setSpecialty(e.target.value)}
             />
             <Field
-              label="Email address"
+              label="Email Address"
               type="email"
               required
               value={email}
@@ -168,14 +178,26 @@ function DoctorProfileAccount() {
             />
           </div>
 
-          <div className="flex justify-end border-t border-border pt-4">
+          {profileError && (
+            <p role="alert" className="text-sm text-destructive">
+              {profileError}
+            </p>
+          )}
+          {profileMessage && (
+            <p role="status" className="text-sm font-medium text-primary">
+              {profileMessage}
+            </p>
+          )}
+
+          <div className="flex justify-end pt-1">
             <Btn type="submit" disabled={savingProfile}>
-              {savingProfile ? "Saving…" : "Save personal details"}
+              {savingProfile ? "Saving…" : "Save Personal Details"}
             </Btn>
           </div>
         </form>
       </section>
 
+      {/* Card 2: Account Security (exact same component as Patient Panel: show/hide password toggle + inline errors) */}
       <AccountSecurityPanel embedded />
     </div>
   );

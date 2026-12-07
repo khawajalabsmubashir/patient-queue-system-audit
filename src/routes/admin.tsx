@@ -11,12 +11,11 @@ import {
 } from "lucide-react";
 import { ProtectedRoute } from "@/components/protected-route";
 import { useClinicalData, prefetchClinicalData } from "@/components/clinical";
+import { Logo } from "@/components/qc";
 import { useAuth } from "@/providers/auth-provider";
 import { useClinicContext } from "@/providers/clinic-provider";
 import { logout } from "@/services/auth";
 import { runAction } from "@/services/queue";
-import { Logo } from "@/components/qc";
-import { NotificationCenter } from "@/components/notification-center";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -56,6 +55,8 @@ type BrandingResponse = {
   doctor?: {
     full_name?: string;
     specialty?: string;
+    phone?: string;
+    email?: string;
   };
 };
 
@@ -81,66 +82,24 @@ function prefetchRoute(to: string, clinicId: string) {
   } else if (to === "/admin/patients") {
     prefetchClinicalData("/admin/patients/search?q=&clinicId=all&conditionId=&clinical=");
   } else if (to === "/admin/analytics") {
-    const now = new Date();
     const ym = new Intl.DateTimeFormat("en-CA", {
       timeZone: "Asia/Karachi",
       year: "numeric",
       month: "2-digit",
-    }).format(now);
+    }).format(new Date());
     prefetchClinicalData(`/admin/analytics?clinicId=${clinic}&from=${ym}-01&to=${ym}-31&status=`);
   }
-}
-
-function DoctorNav({
-  clinicId,
-  onNavigate,
-  orientation = "horizontal",
-}: {
-  clinicId: string;
-  onNavigate?: () => void;
-  orientation?: "horizontal" | "vertical";
-}) {
-  const horizontal = orientation === "horizontal";
-
-  return (
-    <nav
-      aria-label="Doctor workspace"
-      className={horizontal ? "hidden xl:flex items-center gap-1" : "flex flex-col gap-1 p-3"}
-    >
-      {navItems.map((item) => (
-        <Link
-          key={item.to}
-          to={item.to}
-          onClick={onNavigate}
-          onMouseEnter={() => prefetchRoute(item.to, clinicId)}
-          onFocus={() => prefetchRoute(item.to, clinicId)}
-          activeOptions={{ exact: "exact" in item }}
-          className={
-            horizontal
-              ? "flex min-h-10 items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-semibold text-muted-foreground transition hover:bg-muted hover:text-foreground 2xl:px-3 2xl:text-sm"
-              : "flex min-h-11 w-full items-center gap-3 rounded-xl px-3.5 py-3 text-left text-sm font-medium text-muted-foreground transition hover:bg-muted hover:text-foreground"
-          }
-          activeProps={{
-            className: "!bg-primary-soft !text-primary !font-semibold",
-          }}
-        >
-          <item.icon className="size-4 shrink-0" aria-hidden="true" />
-          <span>{item.label}</span>
-        </Link>
-      ))}
-    </nav>
-  );
 }
 
 function AdminLayout() {
   return (
     <ProtectedRoute role="admin">
-      <DoctorShell />
+      <AdminLayoutContent />
     </ProtectedRoute>
   );
 }
 
-function DoctorShell() {
+function AdminLayoutContent() {
   const { profile } = useAuth();
   const { clinics } = useClinicContext();
   const primaryClinicId = clinics[0]?.id ?? "";
@@ -151,24 +110,58 @@ function DoctorShell() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [confirmLogout, setConfirmLogout] = useState(false);
 
-  const doctorName = branding.data?.doctor?.full_name?.trim() || profile?.fullName || "Doctor";
-  const doctorSpecialty = branding.data?.doctor?.specialty?.trim() || "Clinical Workspace";
+  const doctorName =
+    branding.data?.doctor?.full_name?.trim() || profile?.fullName || "Administrator";
+  const doctorSpecialty =
+    branding.data?.doctor?.specialty?.trim() || "Doctor / Administrator";
   const initials = initialsFor(doctorName);
 
   return (
-    <div className="flex min-h-screen min-h-dvh flex-col overflow-x-clip bg-background text-foreground antialiased">
+    <div className="flex min-h-screen flex-col overflow-x-clip bg-background">
+      {/* Top Primary Navigation Bar matching Patient Panel */}
       <header className="sticky top-0 z-30 border-b border-border bg-card/95 backdrop-blur print:hidden">
-        <div className="mx-auto w-full max-w-7xl px-3 sm:px-6 xl:px-8">
-          <div className="flex min-h-16 items-center justify-between gap-2 sm:min-h-[72px] sm:gap-4">
-            <Link to="/admin" className="min-w-0 shrink">
-              <Logo subtitle="Doctor workspace" />
-            </Link>
+        <div className="mx-auto max-w-6xl px-4 sm:px-6">
+          <div className="flex h-16 items-center justify-between gap-2 sm:h-[72px] sm:gap-4">
+            <div className="flex min-w-0 items-center gap-2 sm:gap-4">
+              <button
+                type="button"
+                aria-label="Open navigation"
+                onClick={() => setMobileMenuOpen(true)}
+                className="grid size-10 shrink-0 place-items-center rounded-lg text-foreground hover:bg-muted lg:hidden"
+              >
+                <Menu className="size-5" />
+              </button>
 
-            <DoctorNav clinicId={primaryClinicId} />
+              <Link to="/admin" className="min-w-0 shrink">
+                <Logo />
+              </Link>
+            </div>
 
-            <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-              <NotificationCenter />
+            {/* Desktop Top Nav Links */}
+            <nav
+              aria-label="Doctor navigation"
+              className="hidden items-center gap-1 lg:flex"
+            >
+              {navItems.map((item) => (
+                <Link
+                  key={item.to}
+                  to={item.to}
+                  onMouseEnter={() => prefetchRoute(item.to, primaryClinicId)}
+                  onFocus={() => prefetchRoute(item.to, primaryClinicId)}
+                  activeOptions={{ exact: "exact" in item }}
+                  className="inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-muted-foreground transition hover:bg-muted hover:text-foreground whitespace-nowrap"
+                  activeProps={{
+                    className: "!bg-primary-soft !text-primary !font-semibold",
+                  }}
+                >
+                  <item.icon className="size-4 shrink-0" aria-hidden="true" />
+                  <span>{item.label}</span>
+                </Link>
+              ))}
+            </nav>
 
+            {/* Right: Profile Menu (No Notification Bell) */}
+            <div className="flex shrink-0 items-center gap-2">
               <DropdownMenu modal={false}>
                 <DropdownMenuTrigger asChild>
                   <button
@@ -179,11 +172,18 @@ function DoctorShell() {
                     {initials}
                   </button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-64 rounded-xl p-1.5">
+                <DropdownMenuContent align="end" className="w-60 rounded-xl p-1.5">
                   <DropdownMenuLabel className="px-2.5 py-2">
-                    <p className="truncate text-sm font-semibold text-foreground">{doctorName}</p>
-                    <p className="truncate text-xs font-normal text-muted-foreground">
-                      {profile?.email || doctorSpecialty}
+                    <p className="truncate text-sm font-semibold text-foreground">
+                      {doctorName}
+                    </p>
+                    {profile?.email && (
+                      <p className="truncate text-xs font-normal text-muted-foreground">
+                        {profile.email}
+                      </p>
+                    )}
+                    <p className="mt-0.5 text-xs font-normal text-muted-foreground">
+                      {doctorSpecialty}
                     </p>
                   </DropdownMenuLabel>
                   <DropdownMenuSeparator />
@@ -206,64 +206,66 @@ function DoctorShell() {
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
-
-              <button
-                type="button"
-                aria-label="Open admin navigation"
-                aria-expanded={mobileMenuOpen}
-                onClick={() => setMobileMenuOpen(true)}
-                className="grid size-9 shrink-0 place-items-center rounded-lg text-muted-foreground transition hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring xl:hidden"
-              >
-                <Menu className="size-5" aria-hidden="true" />
-              </button>
             </div>
           </div>
         </div>
       </header>
 
+      {/* Mobile / Tablet Navigation Drawer */}
       <Sheet open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
-        <SheetContent side="left" className="w-[min(20rem,calc(100vw-2rem))] bg-card p-0">
-          <SheetHeader className="border-b border-border px-5 py-4 text-left">
-            <SheetTitle className="font-semibold text-foreground">Doctor workspace</SheetTitle>
-            <SheetDescription className="sr-only">
-              Navigate the doctor workspace.
-            </SheetDescription>
+        <SheetContent side="left" className="w-72 bg-card">
+          <SheetHeader>
+            <SheetTitle>
+              <Logo />
+            </SheetTitle>
+            <SheetDescription>Doctor workspace navigation</SheetDescription>
           </SheetHeader>
-          <DoctorNav
-            clinicId={primaryClinicId}
-            orientation="vertical"
-            onNavigate={() => setMobileMenuOpen(false)}
-          />
+          <nav className="mt-6 space-y-1">
+            {navItems.map((item) => (
+              <Link
+                key={item.to}
+                to={item.to}
+                onClick={() => setMobileMenuOpen(false)}
+                activeOptions={{ exact: "exact" in item }}
+                className="flex min-h-11 items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-muted-foreground transition hover:bg-muted hover:text-foreground"
+                activeProps={{
+                  className: "!bg-primary-soft !text-primary !font-semibold",
+                }}
+              >
+                <item.icon className="size-4 shrink-0" aria-hidden="true" />
+                <span>{item.label}</span>
+              </Link>
+            ))}
+          </nav>
         </SheetContent>
       </Sheet>
 
+      {/* Main Content */}
       <main
         id="main-content"
         tabIndex={-1}
-        className="mx-auto flex w-full min-w-0 max-w-7xl flex-1 px-4 py-5 sm:px-6 sm:py-6 xl:px-8"
+        className="mx-auto w-full min-w-0 max-w-6xl flex-1 px-4 py-6 sm:px-6 sm:py-8"
       >
-        <div className="w-full min-w-0">
-          <Outlet />
-        </div>
+        <Outlet />
       </main>
 
+      {/* Sign Out Confirmation Dialog */}
       <AlertDialog open={confirmLogout} onOpenChange={setConfirmLogout}>
-        <AlertDialogContent className="w-[calc(100%-2rem)] max-w-md rounded-2xl">
+        <AlertDialogContent className="max-w-[calc(100vw-2rem)] rounded-2xl sm:max-w-md">
           <AlertDialogHeader>
-            <AlertDialogTitle>Sign out of Doctor Panel?</AlertDialogTitle>
+            <AlertDialogTitle>Are you sure you want to sign out?</AlertDialogTitle>
             <AlertDialogDescription>
-              Any unsaved changes in an open form will be lost. You will need to sign in again to
-              access the clinical workspace.
+              Any unsaved changes in an open form will be lost. You will need to sign in again to access the doctor panel.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction
-              className="bg-destructive text-destructive-foreground hover:opacity-90"
               onClick={() => {
                 setConfirmLogout(false);
                 void runAction(logout, "Signed out.");
               }}
+              className="bg-destructive text-destructive-foreground hover:opacity-90"
             >
               Yes, Sign Out
             </AlertDialogAction>
