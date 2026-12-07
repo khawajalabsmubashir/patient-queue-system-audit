@@ -703,5 +703,50 @@ export function finalRoutes(db: Database, notify: Notify, recoveryOtp: RecoveryO
     await audit(db, user(res).id, "email.delivery_requested", "email", "batch");
     send(res, result);
   });
+  const ensureExpensesTable = async () => {
+    await db.exec(
+      "CREATE TABLE IF NOT EXISTS clinic_expenses (clinic_id TEXT NOT NULL, month_key TEXT NOT NULL, amount INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL, PRIMARY KEY (clinic_id, month_key))",
+    );
+  };
+  r.get("/admin/expenses", admin, async (req, res) => {
+    const month = z.string().regex(/^\d{4}-\d{2}$/).parse(req.query["month"] ?? clinicDayKey().slice(0, 7));
+    await ensureExpensesTable();
+    const rows = await many<{ clinic_id: string; amount: number }>(
+      db,
+      "SELECT clinic_id, amount FROM clinic_expenses WHERE month_key=?",
+      month,
+    );
+    const expenses: Record<string, number> = {};
+    for (const row of rows) expenses[row.clinic_id] = Number(row.amount);
+    send(res, { month, expenses });
+  });
+  r.put("/admin/expenses", admin, async (req, res) => {
+    const payload = z
+      .object({
+        month: z.string().regex(/^\d{4}-\d{2}$/),
+        expenses: z.record(z.string().min(1).max(100), z.number().int().min(0).max(100000000).nullable()),
+      })
+      .strict()
+      .parse(req.body);
+    await ensureExpensesTable();
+    const now = stamp();
+    await atomic(db, async () => {
+      for (const [clinicId, amount] of Object.entries(payload.expenses)) {
+        if (amount === null) {
+          await db
+            .prepare("DELETE FROM clinic_expenses WHERE clinic_id=? AND month_key=?")
+            .run(clinicId, payload.month);
+        } else {
+          await db
+            .prepare(
+              "INSERT INTO clinic_expenses (clinic_id, month_key, amount, updated_at) VALUES (?,?,?,?) ON CONFLICT(clinic_id, month_key) DO UPDATE SET amount=excluded.amount, updated_at=excluded.updated_at",
+            )
+            .run(clinicId, payload.month, amount, now);
+        }
+      }
+      await audit(db, user(res).id, "clinic_expenses.updated", "clinic_expenses", payload.month);
+    });
+    send(res, { month: payload.month });
+  });
   return r;
 }

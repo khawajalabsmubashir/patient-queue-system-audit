@@ -1,17 +1,21 @@
-import { GlobalSearch } from "@/components/final-operations";
-import { ClinicSwitcher, useClinicContext } from "@/providers/clinic-provider";
+import { useState } from "react";
+import { createFileRoute, Link, Outlet } from "@tanstack/react-router";
+import {
+  BarChart3,
+  Building2,
+  FilePenLine,
+  LayoutDashboard,
+  LogOut,
+  Menu,
+  Stethoscope,
+  UserCog,
+} from "lucide-react";
 import { ProtectedRoute } from "@/components/protected-route";
+import { useClinicalData, prefetchClinicalData } from "@/components/clinical";
 import { useAuth } from "@/providers/auth-provider";
+import { useClinicContext } from "@/providers/clinic-provider";
 import { logout } from "@/services/auth";
 import { runAction } from "@/services/queue";
-import { createFileRoute, Link, Outlet, useLocation } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
-import { BarChart3, History, LayoutGrid, ListOrdered, Monitor, Users, Menu, LogOut, ShieldCheck } from "lucide-react";
-import { Logo, LiveDot } from "@/components/qc";
-import { useQueue } from "@/lib/queue-store";
-import { cn } from "@/lib/utils";
-import { Notifications, QueueBoundary } from "@/components/queue-feedback";
-import { prefetchClinicalData } from "@/components/clinical";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -23,279 +27,247 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import {
   Sheet,
   SheetContent,
+  SheetDescription,
   SheetHeader,
   SheetTitle,
-  SheetDescription,
 } from "@/components/ui/sheet";
 
 export const Route = createFileRoute("/admin")({ component: AdminLayout });
-const nav = [
-  { to: "/admin", label: "Home", icon: LayoutGrid, exact: true },
-  { to: "/admin/appointments", label: "Appointments", icon: History },
-  { to: "/admin/live-queue", label: "Live Queue", icon: ListOrdered },
-  { to: "/admin/patients", label: "Patients", icon: Users },
-  { to: "/admin/medicine-library", label: "Medicine Library", icon: ListOrdered },
-  { to: "/admin/clinics", label: "Clinics", icon: LayoutGrid },
-  { to: "/admin/staff", label: "Staff", icon: Users },
-  { to: "/admin/analytics", label: "Analytics", icon: BarChart3 },
+
+const navItems = [
+  { to: "/admin", label: "Home Overview", icon: LayoutDashboard, exact: true },
+  { to: "/admin/clinics", label: "Clinics & Schedule", icon: Building2 },
+  { to: "/admin/patients", label: "Patient Consultation", icon: FilePenLine },
+  { to: "/admin/analytics", label: "Practice Analytics", icon: BarChart3 },
 ] as const;
 
-function prefetchAdminRoute(to: string, selected: string) {
-  const clinic = encodeURIComponent(selected);
-  switch (to) {
-    case "/admin":
-      prefetchClinicalData(`/admin/today?clinicId=${clinic}`);
-      break;
-    case "/admin/appointments":
-      prefetchClinicalData(`/admin/appointment-flow?clinicId=${clinic}`);
-      break;
-    case "/admin/patients":
-      prefetchClinicalData(`/admin/conditions?clinicId=${clinic}`);
-      prefetchClinicalData(`/admin/patients/search?q=&clinicId=${clinic}&conditionId=&clinical=`);
-      break;
-    case "/admin/medicine-library":
-      if (selected !== "all") prefetchClinicalData(`/admin/medicine-library?clinicId=${clinic}`);
-      break;
-    case "/admin/clinics":
-      prefetchClinicalData("/admin/clinics");
-      break;
-    case "/admin/staff":
-      prefetchClinicalData("/admin/staff");
-      break;
-    case "/admin/analytics": {
-      const todayStr = new Intl.DateTimeFormat("en-CA", {
-        timeZone: "Asia/Karachi",
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit",
-      }).format(new Date());
-      prefetchClinicalData(`/admin/analytics?clinicId=${clinic}&from=${todayStr}&to=${todayStr}&status=`);
-      break;
-    }
+type BrandingResponse = {
+  doctor?: {
+    full_name?: string;
+    specialty?: string;
+    phone?: string;
+    email?: string;
+  };
+};
+
+function initialsFor(name: string): string {
+  const parts = name
+    .replace(/^Dr\.?\s*/i, "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (parts.length >= 2) {
+    return `${parts[0]?.[0] ?? ""}${parts[1]?.[0] ?? ""}`.toUpperCase();
+  }
+  return (parts[0]?.slice(0, 2) || "DR").toUpperCase();
+}
+
+function prefetchRoute(to: string, clinicId: string) {
+  const clinic = encodeURIComponent(clinicId || "all");
+  if (to === "/admin") {
+    prefetchClinicalData("/admin/today?clinicId=all");
+    prefetchClinicalData("/admin/appointments?clinicId=all");
+  } else if (to === "/admin/clinics") {
+    prefetchClinicalData("/admin/clinics");
+  } else if (to === "/admin/patients") {
+    prefetchClinicalData("/admin/patients/search?q=&clinicId=all&conditionId=&clinical=");
+  } else if (to === "/admin/analytics") {
+    const now = new Date();
+    const ym = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Karachi",
+      year: "numeric",
+      month: "2-digit",
+    }).format(now);
+    prefetchClinicalData(`/admin/analytics?clinicId=${clinic}&from=${ym}-01&to=${ym}-31&status=`);
   }
 }
 
-function AdminNavigation({ onNavigate }: { onNavigate?: () => void }) {
-  const { selected } = useClinicContext();
+function DoctorNav({
+  clinicId,
+  onNavigate,
+}: {
+  clinicId: string;
+  onNavigate?: () => void;
+}) {
   return (
-    <nav className="mt-8 space-y-1">
-      {nav.map((n) => (
+    <nav className="p-3.5 space-y-1">
+      {navItems.map((item) => (
         <Link
-          key={n.to}
-          to={n.to}
+          key={item.to}
+          to={item.to}
           onClick={onNavigate}
-          onMouseEnter={() => prefetchAdminRoute(n.to, selected)}
-          onFocus={() => prefetchAdminRoute(n.to, selected)}
-          activeOptions={{ exact: "exact" in n }}
-          className="flex min-h-11 items-center gap-3 rounded-lg px-3 py-2 text-sm text-sidebar-foreground/75 transition hover:bg-sidebar-accent"
+          onMouseEnter={() => prefetchRoute(item.to, clinicId)}
+          onFocus={() => prefetchRoute(item.to, clinicId)}
+          activeOptions={{ exact: "exact" in item }}
+          className="flex w-full items-center gap-3 rounded-xl px-3.5 py-3 text-left text-sm font-medium text-slate-600 transition-all hover:bg-slate-50"
           activeProps={{
-            className: "!bg-sidebar-accent !text-sidebar-accent-foreground font-medium",
+            className: "!bg-teal-50 !text-teal-700 !font-semibold",
           }}
         >
-          <n.icon className="size-4" />
-          {n.label}
+          <item.icon className="size-4 shrink-0" />
+          <span>{item.label}</span>
         </Link>
       ))}
-      {selected !== "all" && (
-        <a
-          href={`/public-display?clinicId=${encodeURIComponent(selected === "all" ? "northstar" : selected)}`}
-          target="_blank"
-          onClick={onNavigate}
-          className="flex min-h-11 items-center gap-3 rounded-lg px-3 py-2 text-sm text-sidebar-foreground/75 hover:bg-sidebar-accent"
-        >
-          <Monitor className="size-4" />
-          Public display
-        </a>
-      )}
     </nav>
   );
 }
+
 function AdminLayout() {
   return (
     <ProtectedRoute role="admin">
-      <AdminLayoutContent />
+      <DoctorShell />
     </ProtectedRoute>
   );
 }
-function AdminLayoutContent() {
+
+function DoctorShell() {
   const { profile } = useAuth();
-  const { selected } = useClinicContext();
-  const initials =
-    profile?.fullName
-      .split(/\s+/)
-      .map((n) => n[0])
-      .slice(0, 2)
-      .join("") ?? "";
-  const { open, clinic, queueDate } = useQueue();
-  const { pathname } = useLocation();
-  const [menu, setMenu] = useState(false);
-  useEffect(() => {
-    if (!selected || profile?.role !== "admin") return;
-    const clinicParam = encodeURIComponent(selected);
-    prefetchClinicalData(`/admin/today?clinicId=${clinicParam}`);
-    prefetchClinicalData(`/admin/appointment-flow?clinicId=${clinicParam}`);
-    prefetchClinicalData("/admin/clinics");
-  }, [selected, profile?.role]);
+  const { clinics } = useClinicContext();
+  const primaryClinicId = clinics[0]?.id ?? "";
+  const branding = useClinicalData<BrandingResponse>(
+    primaryClinicId ? `/admin/branding?clinicId=${encodeURIComponent(primaryClinicId)}` : null,
+  );
+
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [confirmLogout, setConfirmLogout] = useState(false);
-  const date = new Date(`${queueDate}T12:00:00`).toLocaleDateString("en-US", {
-    weekday: "long",
-    month: "short",
-    day: "numeric",
-  });
+
+  const doctorName =
+    branding.data?.doctor?.full_name?.trim() || profile?.fullName || "Doctor";
+  const doctorSpecialty =
+    branding.data?.doctor?.specialty?.trim() || "Clinical Workspace";
+  const initials = initialsFor(doctorName);
+
   return (
-    <div className="flex min-h-screen w-full max-w-full overflow-x-clip">
-      <aside className="sticky top-0 hidden h-screen overflow-y-auto w-60 shrink-0 flex-col border-r border-sidebar-border bg-sidebar px-3 py-5 lg:flex">
-        <Logo className="px-2" />
-        <AdminNavigation />
-        <button
-          type="button"
-          aria-label="Sign out"
-          onClick={() => setConfirmLogout(true)}
-          className="mt-auto flex items-center gap-3 rounded-lg p-2 text-left hover:bg-sidebar-accent"
-        >
-          <div className="grid size-8 place-items-center rounded-full bg-primary-soft text-xs font-semibold text-accent-foreground">
-            {initials}
+    <div className="min-h-screen flex flex-col lg:flex-row bg-slate-50 text-slate-800 antialiased">
+      {/* Mobile Top Header */}
+      <header className="lg:hidden bg-white border-b border-slate-200 px-4 py-3 flex items-center justify-between sticky top-0 z-30">
+        <div className="flex items-center gap-2.5">
+          <div className="w-9 h-9 rounded-xl bg-teal-600 text-white flex items-center justify-center shadow-sm">
+            <Stethoscope className="w-5 h-5" />
           </div>
-          <div className="min-w-0 flex-1 text-sm leading-tight">
-            <div className="truncate font-medium">{profile?.fullName}</div>
-            <div className="text-xs text-muted-foreground">Doctor / Administrator</div>
+          <div>
+            <span className="font-bold text-slate-900 text-lg tracking-tight">MedFlow</span>
+            <span className="text-[11px] font-medium bg-teal-50 text-teal-700 px-1.5 py-0.5 rounded-md ml-1">
+              Doctor
+            </span>
           </div>
-        </button>
-      </aside>
-      <Sheet open={menu} onOpenChange={setMenu}>
-        <SheetContent side="left" className="w-72 bg-sidebar">
-          <SheetHeader>
-            <SheetTitle>
-              <Logo />
-            </SheetTitle>
-            <SheetDescription>Clinic staff navigation</SheetDescription>
-          </SheetHeader>
-          <AdminNavigation onNavigate={() => setMenu(false)} />
+        </div>
+        <div className="flex items-center gap-1.5">
+          <Link
+            to="/admin/account"
+            className="py-1.5 px-2.5 rounded-xl text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 transition flex items-center gap-1"
+          >
+            <UserCog className="w-3.5 h-3.5 text-teal-600" />
+            <span>Profile</span>
+          </Link>
           <button
             type="button"
-            className="mt-8 block w-full break-words [overflow-wrap:anywhere] rounded-lg px-3 py-3 text-left text-sm hover:bg-sidebar-accent"
-            onClick={() => {
-              setMenu(false);
-              setConfirmLogout(true);
-            }}
+            onClick={() => setConfirmLogout(true)}
+            className="py-1.5 px-2.5 rounded-xl text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 transition flex items-center gap-1"
           >
-            {profile?.fullName} · Sign out
+            <LogOut className="w-3.5 h-3.5" />
+            <span>Logout</span>
           </button>
+          <button
+            type="button"
+            aria-label="Open navigation"
+            onClick={() => setMobileMenuOpen(true)}
+            className="p-2 rounded-xl text-slate-600 hover:bg-slate-100 transition"
+          >
+            <Menu className="w-5 h-5" />
+          </button>
+        </div>
+      </header>
+
+      {/* Desktop Left Sidebar */}
+      <aside className="hidden lg:flex lg:sticky lg:top-0 lg:h-screen w-64 shrink-0 flex-col justify-between bg-white border-r border-slate-200">
+        <div>
+          <div className="h-16 px-6 flex items-center gap-3 border-b border-slate-100">
+            <div className="w-9 h-9 rounded-xl bg-teal-600 text-white flex items-center justify-center shadow-sm">
+              <Stethoscope className="w-5 h-5" />
+            </div>
+            <div>
+              <h1 className="font-bold text-slate-900 text-lg leading-none">MedFlow</h1>
+              <p className="text-xs text-slate-400 mt-1">Clinical Workspace</p>
+            </div>
+          </div>
+          <DoctorNav clinicId={primaryClinicId} />
+        </div>
+
+        <div className="p-4 border-t border-slate-100">
+          <div className="flex items-center gap-3 p-2.5 rounded-xl bg-slate-50 border border-slate-200/70">
+            <div className="w-9 h-9 rounded-full bg-teal-100 text-teal-700 font-bold text-sm flex items-center justify-center shrink-0">
+              {initials}
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-semibold text-slate-900 truncate">{doctorName}</p>
+              <p className="text-xs text-slate-500 truncate">{doctorSpecialty}</p>
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      {/* Mobile Sidebar Sheet */}
+      <Sheet open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
+        <SheetContent side="left" className="w-64 bg-white p-0">
+          <SheetHeader className="h-16 px-6 flex flex-row items-center gap-3 border-b border-slate-100 text-left">
+            <div className="w-9 h-9 rounded-xl bg-teal-600 text-white flex items-center justify-center shadow-sm">
+              <Stethoscope className="w-5 h-5" />
+            </div>
+            <div>
+              <SheetTitle className="font-bold text-slate-900 text-lg leading-none">
+                MedFlow
+              </SheetTitle>
+              <SheetDescription className="text-xs text-slate-400 mt-1">
+                Clinical Workspace
+              </SheetDescription>
+            </div>
+          </SheetHeader>
+          <DoctorNav
+            clinicId={primaryClinicId}
+            onNavigate={() => setMobileMenuOpen(false)}
+          />
         </SheetContent>
       </Sheet>
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-20 flex h-16 w-full max-w-full items-center justify-between gap-2 border-b border-border bg-background/85 px-3 backdrop-blur sm:px-4 md:gap-4 md:px-8">
-          <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:gap-3">
-            <button
-              type="button"
-              aria-label="Open navigation"
-              onClick={() => setMenu(true)}
-              className="grid size-10 shrink-0 place-items-center rounded-lg hover:bg-muted sm:size-11 lg:hidden"
-            >
-              <Menu className="size-5" />
-            </button>
-            <Logo className="hidden shrink-0 sm:flex lg:hidden" />
-            <div className="hidden min-w-0 shrink-0 text-sm lg:block">
-              <span className="font-medium">{selected === "all" ? "All Clinics" : clinic.name}</span>
-              <span className="ml-3 text-muted-foreground">{date}</span>
-            </div>
-            <div className="min-w-0 flex-1 max-w-[10.5rem] sm:max-w-[13rem]">
-              <ClinicSwitcher all />
-            </div>
-          </div>
-          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
-            <span
-              className={cn(
-                "hidden md:inline-flex shrink-0 items-center gap-2 rounded-full px-3 py-1 text-xs font-medium",
-                open ? "bg-success-soft text-success" : "bg-muted text-muted-foreground",
-              )}
-            >
-              {open ? <LiveDot /> : <span className="size-2 rounded-full bg-current" />}
-              {open ? "Queue open" : "Queue closed"}
-            </span>
-            <GlobalSearch />
-            <Notifications role="admin" />
-            <DropdownMenu modal={false}>
-              <DropdownMenuTrigger asChild>
-                <button
-                  type="button"
-                  aria-label="Profile menu"
-                  className="grid size-9 shrink-0 place-items-center rounded-full bg-primary text-xs font-semibold text-primary-foreground shadow-xs transition hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                >
-                  {initials || "AD"}
-                </button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-64 rounded-xl p-1.5">
-                <DropdownMenuLabel className="px-2.5 py-2">
-                  <p className="truncate text-sm font-semibold text-foreground">
-                    {profile?.fullName || "Administrator"}
-                  </p>
-                  {profile?.email && (
-                    <p className="truncate text-xs font-normal text-muted-foreground">
-                      {profile.email}
-                    </p>
-                  )}
-                  <p className="mt-0.5 text-[11px] font-normal text-muted-foreground">
-                    Doctor / Administrator
-                  </p>
-                </DropdownMenuLabel>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem asChild>
-                  <Link
-                    to="/account"
-                    onMouseEnter={() => prefetchClinicalData("/account")}
-                    className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-sm"
-                  >
-                    <ShieldCheck className="size-4 text-primary" aria-hidden="true" />
-                    Account &amp; security
-                  </Link>
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  onSelect={() => setConfirmLogout(true)}
-                  className="cursor-pointer rounded-lg px-2.5 py-2 text-sm font-medium text-destructive focus:bg-destructive/10 focus:text-destructive"
-                >
-                  <LogOut className="size-4" aria-hidden="true" />
-                  Sign Out
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
-        </header>
+
+      {/* Main Content */}
+      <div className="flex-1 min-w-0 flex flex-col">
+        <div className="hidden lg:flex items-center justify-end gap-2.5 px-8 pt-5">
+          <Link
+            to="/admin/account"
+            className="py-2 px-3.5 rounded-xl text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 transition flex items-center gap-1.5 shadow-xs"
+          >
+            <UserCog className="w-3.5 h-3.5 text-teal-600 shrink-0" />
+            <span>Profile</span>
+          </Link>
+          <button
+            type="button"
+            onClick={() => setConfirmLogout(true)}
+            className="py-2 px-3.5 rounded-xl text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200/70 transition flex items-center gap-1.5"
+          >
+            <LogOut className="w-3.5 h-3.5 shrink-0" />
+            <span>Logout</span>
+          </button>
+        </div>
+
         <main
           id="main-content"
           tabIndex={-1}
-          className="mx-auto w-full min-w-0 max-w-[1240px] flex-1 px-4 py-6 sm:px-5 sm:py-8 md:px-8 md:py-10"
+          className="flex-1 min-w-0 max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-4 lg:py-5"
         >
-          {!["/admin/queue", "/admin/live-queue", "/admin/history"].includes(pathname) ? (
-            <Outlet />
-          ) : (
-            <QueueBoundary kind={pathname === "/admin" || pathname === "/admin/" ? "hero" : "list"}>
-              {selected === "all" && ["/admin/queue", "/admin/live-queue"].includes(pathname) ? (
-                <p className="surface p-6">Choose a clinic above to manage its queue.</p>
-              ) : (
-                <Outlet />
-              )}
-            </QueueBoundary>
-          )}
+          <Outlet />
         </main>
       </div>
+
+      {/* Sign Out Confirmation */}
       <AlertDialog open={confirmLogout} onOpenChange={setConfirmLogout}>
         <AlertDialogContent className="max-w-[calc(100vw-2rem)] rounded-2xl sm:max-w-md">
           <AlertDialogHeader>
-            <AlertDialogTitle>Are you sure you want to sign out?</AlertDialogTitle>
+            <AlertDialogTitle>Sign out of Doctor Panel?</AlertDialogTitle>
             <AlertDialogDescription>
-              Any unsaved changes in an open form will be lost. You will need to sign in again to access the admin dashboard.
+              Any unsaved changes in an open form will be lost. You will need to sign in again to access the clinical workspace.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
