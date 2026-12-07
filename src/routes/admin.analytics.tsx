@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { AlertTriangle, Receipt } from "lucide-react";
+import { AlertTriangle, Calendar, Receipt, X } from "lucide-react";
 import {
   Area,
   AreaChart,
@@ -17,9 +17,6 @@ import {
 import { toast } from "sonner";
 import { api } from "@/api/client";
 import { ClinicalLoading, useClinicalData } from "@/components/clinical";
-import { SelectField } from "@/components/form-controls";
-import { Btn, PageHeader } from "@/components/qc";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { friendlyError } from "@/services/errors";
 import type { ManagedClinic } from "@/types/local";
 
@@ -61,7 +58,7 @@ type ExpensesResponse = {
   expenses: Record<string, number>;
 };
 
-const CAPSULE_COLORS = ["bg-amber-600", "bg-indigo-600", "bg-primary", "bg-purple-600"];
+const CAPSULE_COLORS = ["bg-amber-600", "bg-indigo-600", "bg-teal-600", "bg-purple-600"];
 
 function recentMonths(): { value: string; label: string }[] {
   const now = new Date();
@@ -102,6 +99,7 @@ function PracticeAnalytics() {
     `/admin/expenses?month=${encodeURIComponent(selectedMonth)}`,
   );
 
+  // Expense modal state
   const [expenseModalOpen, setExpenseModalOpen] = useState(false);
   const [expenseDraft, setExpenseDraft] = useState<Record<string, string>>({});
   const [savingExpenses, setSavingExpenses] = useState(false);
@@ -163,6 +161,7 @@ function PracticeAnalytics() {
     };
   }, [clinicRows, report?.appointments]);
 
+  // Weekly buckets for charts from real trend data
   const weeklyTrendSeries = useMemo(() => {
     const buckets = [
       { label: "Week 1", completed: 0, scheduled: 0, revenue: 0 },
@@ -254,81 +253,84 @@ function PracticeAnalytics() {
     selectedMonth;
 
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title="Practice & Financial Analytics"
-        sub="Monthly clinical throughput, PKR revenue growth, and clinic profitability."
-        right={
-          <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
-            <SelectField
-              aria-label="Select month"
+    <div className="space-y-5">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div>
+          <h2 className="text-2xl font-bold text-slate-900 tracking-tight">
+            Practice &amp; Financial Analytics
+          </h2>
+          <p className="text-sm text-slate-500 mt-0.5">
+            Monthly clinical throughput, PKR revenue growth, and clinic profitability.
+          </p>
+        </div>
+        <div className="flex flex-row items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-2 bg-white border border-slate-200 rounded-xl px-3 py-2 shadow-xs">
+            <Calendar className="w-4 h-4 text-slate-400 shrink-0" />
+            <select
               value={selectedMonth}
               onChange={(e) => setSelectedMonth(e.target.value)}
-              className="h-10 rounded-xl border border-input bg-card px-3 text-xs font-medium sm:w-52 sm:text-sm"
+              className="text-xs sm:text-sm font-medium text-slate-700 bg-transparent focus:outline-none"
             >
               {months.map((m) => (
                 <option key={m.value} value={m.value}>
                   {m.label}
                 </option>
               ))}
-            </SelectField>
-            <Btn type="button" onClick={openExpenseModal} className="w-full sm:w-auto">
-              <Receipt className="size-4" aria-hidden="true" />
-              <span>Configure Clinic Expenses</span>
-            </Btn>
+            </select>
           </div>
-        }
-      />
+          <button
+            type="button"
+            onClick={openExpenseModal}
+            className="inline-flex items-center gap-1.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold px-3.5 py-2.5 rounded-xl transition shadow-xs whitespace-nowrap"
+          >
+            <Receipt className="w-3.5 h-3.5 shrink-0" />
+            <span>Configure Clinic Expenses</span>
+          </button>
+        </div>
+      </div>
 
       {/* 4-Column KPI Strip */}
-      <div className="surface grid grid-cols-1 divide-y divide-border sm:grid-cols-2 sm:divide-x sm:divide-y-0 lg:grid-cols-4">
+      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-100">
         <div className="p-5">
-          <p className="text-xs font-bold uppercase tracking-wider text-foreground/75">
-            Completed Visits
-          </p>
-          <p className="tabular-nums mt-2 text-3xl font-bold tracking-tight text-foreground">
+          <p className="text-xs font-medium text-slate-500">Completed Visits</p>
+          <p className="text-3xl font-bold text-slate-900 mt-2 tracking-tight tabular-nums">
             {totals.completed.toLocaleString()}
           </p>
-          <p className="mt-2 text-xs font-medium text-emerald-700">
+          <p className="text-xs font-medium text-emerald-600 mt-2">
             Completed in {activeMonthLabel}
           </p>
         </div>
         <div className="p-5">
-          <p className="text-xs font-bold uppercase tracking-wider text-foreground/75">
-            Scheduled / Pending
-          </p>
-          <p className="tabular-nums mt-2 text-3xl font-bold tracking-tight text-foreground">
+          <p className="text-xs font-medium text-slate-500">Scheduled / Pending</p>
+          <p className="text-3xl font-bold text-slate-900 mt-2 tracking-tight tabular-nums">
             {totals.scheduledCount}
           </p>
-          <p className="mt-2 flex items-center gap-1.5 text-xs font-medium text-foreground/75">
-            <span className="inline-block size-2 rounded-full bg-amber-500" />
+          <p className="text-xs font-medium text-slate-500 mt-2 flex items-center gap-1.5">
+            <span className="w-2 h-2 rounded-full bg-amber-500 inline-block" />
             <span>Upcoming scheduled slots</span>
           </p>
         </div>
         <div className="p-5">
-          <p className="text-xs font-bold uppercase tracking-wider text-foreground/75">
-            Monthly Income
-          </p>
-          <p className="tabular-nums mt-2 text-3xl font-bold tracking-tight text-foreground">
+          <p className="text-xs font-medium text-slate-500">Monthly Income</p>
+          <p className="text-3xl font-bold text-slate-900 mt-2 tracking-tight tabular-nums">
             PKR {totals.revenue.toLocaleString()}
           </p>
-          <p className="mt-2 text-xs font-medium text-emerald-700">Gross clinic revenue</p>
+          <p className="text-xs font-medium text-emerald-600 mt-2">Gross clinic revenue</p>
         </div>
         <div className="p-5">
-          <p className="text-xs font-bold uppercase tracking-wider text-foreground/75">
-            Net Profit
-          </p>
-          <p className="tabular-nums mt-2 text-3xl font-bold tracking-tight text-foreground">
+          <p className="text-xs font-medium text-slate-500">Net Profit</p>
+          <p className="text-3xl font-bold text-slate-900 mt-2 tracking-tight tabular-nums">
             {totals.netProfit < 0 ? "-" : ""}PKR {Math.abs(totals.netProfit).toLocaleString()}
             {totals.missingClinics.length > 0 ? "*" : ""}
           </p>
-          <p className="mt-2 text-xs font-medium">
+          <p className="text-xs font-medium text-slate-500 mt-2">
             {totals.missingClinics.length > 0 ? (
-              <span className="text-amber-700">
+              <span className="text-amber-600">
                 Partial ({totals.missingClinics.length} clinic missing expenses)
               </span>
             ) : (
-              <span className={totals.netProfit >= 0 ? "text-emerald-700" : "text-destructive"}>
+              <span className={totals.netProfit >= 0 ? "text-emerald-600" : "text-rose-600"}>
                 {totals.marginPct}% net margin
               </span>
             )}
@@ -337,34 +339,33 @@ function PracticeAnalytics() {
       </div>
 
       {/* Middle Row: Charts */}
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        <div className="surface p-5 lg:col-span-6">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <div className="lg:col-span-6 bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
             <div>
-              <h2 className="text-base font-bold text-foreground">Monthly Appointment Trends</h2>
-              <p className="text-xs font-medium text-foreground/75">
-                Completed vs scheduled visits
-              </p>
+              <h3 className="font-semibold text-slate-900 text-base">
+                Monthly Appointment Trends
+              </h3>
+              <p className="text-[11px] text-slate-400">Completed vs scheduled visits</p>
             </div>
-            <SelectField
-              aria-label="Filter trend week"
+            <select
               value={trendsWeek}
               onChange={(e) => setTrendsWeek(e.target.value)}
-              className="h-9 rounded-lg border border-input bg-card px-2.5 text-xs font-semibold"
+              className="text-xs font-semibold bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1 text-slate-700 focus:outline-none focus:border-teal-500"
             >
               <option value="all">All Weeks</option>
               <option value="w1">Week 1</option>
               <option value="w2">Week 2</option>
               <option value="w3">Week 3</option>
               <option value="w4">Week 4</option>
-            </SelectField>
+            </select>
           </div>
           <div className="h-48 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={weeklyTrendSeries}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                <XAxis dataKey="label" tick={{ fontSize: 11, fill: "#64748b" }} />
-                <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: "#64748b" }} />
+                <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
+                <XAxis dataKey="label" tick={{ fontSize: 11, fill: "#94a3b8" }} />
+                <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: "#94a3b8" }} />
                 <Tooltip />
                 <Line
                   type="monotone"
@@ -385,22 +386,20 @@ function PracticeAnalytics() {
           </div>
         </div>
 
-        <div className="surface p-5 lg:col-span-6">
-          <div className="mb-3 flex items-center justify-between gap-2">
+        <div className="lg:col-span-6 bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs">
+          <div className="flex items-center justify-between gap-2 mb-3">
             <div>
-              <h2 className="text-base font-bold text-foreground">Revenue Growth (PKR)</h2>
-              <p className="text-xs font-medium text-foreground/75">
-                Weekly clinic income breakdown
-              </p>
+              <h3 className="font-semibold text-slate-900 text-base">Revenue Growth (PKR)</h3>
+              <p className="text-[11px] text-slate-400">Weekly clinic income breakdown</p>
             </div>
-            <span className="text-xs font-semibold text-foreground/75">{activeMonthLabel}</span>
+            <span className="text-xs font-medium text-slate-400">{activeMonthLabel}</span>
           </div>
           <div className="h-48 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={weeklyTrendSeries}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                <XAxis dataKey="label" tick={{ fontSize: 11, fill: "#64748b" }} />
-                <YAxis tick={{ fontSize: 11, fill: "#64748b" }} />
+                <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
+                <XAxis dataKey="label" tick={{ fontSize: 11, fill: "#94a3b8" }} />
+                <YAxis tick={{ fontSize: 11, fill: "#94a3b8" }} />
                 <Tooltip formatter={(val: number) => `PKR ${val.toLocaleString()}`} />
                 <Bar dataKey="revenue" name="Revenue (PKR)" fill="#4f46e5" radius={[6, 6, 0, 0]} />
               </BarChart>
@@ -409,36 +408,38 @@ function PracticeAnalytics() {
         </div>
       </div>
 
-      {/* Bottom Row */}
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        <div className="surface flex flex-col justify-between p-5 lg:col-span-5">
-          <div className="mb-3 flex items-center justify-between">
+      {/* Bottom Row: Clinic-Wise Capsule Breakdown & Weekly Patient Flow */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <div className="lg:col-span-5 bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs flex flex-col justify-between">
+          <div className="flex items-center justify-between mb-3">
             <div>
-              <h2 className="text-base font-bold text-foreground">Clinic-Wise Revenue (PKR)</h2>
-              <p className="text-xs font-medium text-foreground/75">Gross income per clinic</p>
+              <h3 className="font-semibold text-slate-900 text-base">
+                Clinic-Wise Revenue (PKR)
+              </h3>
+              <p className="text-[11px] text-slate-400">Gross income per clinic</p>
             </div>
-            <span className="text-xs font-semibold text-foreground/75">{activeMonthLabel}</span>
+            <span className="text-xs font-medium text-slate-400">{activeMonthLabel}</span>
           </div>
-          <div className="flex h-44 items-end justify-around gap-4 px-2 pt-3">
+          <div className="h-44 flex items-end justify-around gap-4 pt-3 px-2">
             {clinicRows.map((c, idx) => {
               const heightPct = Math.max(Math.round((c.revenue / maxClinicRev) * 100), 24);
               const shortLabel = c.name.split(" ")[0] ?? c.name;
               const revK = `${Math.round(c.revenue / 1000)}k`;
-              const color = CAPSULE_COLORS[idx % CAPSULE_COLORS.length] ?? "bg-primary";
+              const color = CAPSULE_COLORS[idx % CAPSULE_COLORS.length] ?? "bg-teal-600";
               return (
                 <div
                   key={c.id}
-                  className="flex max-w-[68px] flex-1 flex-col items-center gap-2"
+                  className="flex flex-col items-center gap-2 flex-1 max-w-[68px]"
                 >
-                  <div className="flex h-40 w-full items-end justify-center">
+                  <div className="w-full h-40 flex items-end justify-center">
                     <div
-                      className={`flex w-11 items-center justify-center rounded-2xl ${color} text-xs font-bold text-white shadow-xs transition-all duration-500 sm:w-12`}
+                      className={`w-11 sm:w-12 ${color} rounded-2xl flex items-center justify-center text-white text-xs font-bold shadow-xs transition-all duration-500`}
                       style={{ height: `${heightPct}%` }}
                     >
                       {revK}
                     </div>
                   </div>
-                  <span className="max-w-full truncate text-xs font-semibold text-foreground/75">
+                  <span className="text-xs font-medium text-slate-500 truncate max-w-full">
                     {shortLabel}
                   </span>
                 </div>
@@ -447,33 +448,30 @@ function PracticeAnalytics() {
           </div>
         </div>
 
-        <div className="surface p-5 lg:col-span-7">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div className="lg:col-span-7 bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
             <div>
-              <h2 className="text-base font-bold text-foreground">Weekly Patient Flow</h2>
-              <p className="text-xs font-medium text-foreground/75">
-                Hover any day for exact patient count
-              </p>
+              <h3 className="font-semibold text-slate-900 text-base">Weekly Patient Flow</h3>
+              <p className="text-[11px] text-slate-400">Hover any day for exact patient count</p>
             </div>
-            <SelectField
-              aria-label="Filter flow week"
+            <select
               value={flowWeek}
               onChange={(e) => setFlowWeek(e.target.value)}
-              className="h-9 rounded-lg border border-input bg-card px-2.5 text-xs font-semibold"
+              className="text-xs font-semibold bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1 text-slate-700 focus:outline-none focus:border-teal-500"
             >
               <option value="all">Full Month</option>
               <option value="w4">Week 4</option>
               <option value="w3">Week 3</option>
               <option value="w2">Week 2</option>
               <option value="w1">Week 1</option>
-            </SelectField>
+            </select>
           </div>
           <div className="h-44 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart data={dailyFlowSeries}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                <XAxis dataKey="day" tick={{ fontSize: 11, fill: "#64748b" }} />
-                <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: "#64748b" }} />
+                <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
+                <XAxis dataKey="day" tick={{ fontSize: 11, fill: "#94a3b8" }} />
+                <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: "#94a3b8" }} />
                 <Tooltip />
                 <Area
                   type="monotone"
@@ -490,27 +488,29 @@ function PracticeAnalytics() {
       </div>
 
       {/* Profitability Table */}
-      <section className="surface overflow-hidden">
-        <div className="flex flex-col justify-between gap-3 border-b border-border px-5 py-4 sm:flex-row sm:items-center">
+      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
+        <div className="px-5 py-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div>
-            <h2 className="text-base font-bold text-foreground">
+            <h3 className="font-semibold text-slate-900 text-base">
               Profitability by Clinic (PKR)
-            </h2>
-            <p className="text-xs font-medium text-foreground/75 sm:text-sm">
-              Gross revenue vs logged operating expenses
-            </p>
+            </h3>
+            <p className="text-xs text-slate-500">Gross revenue vs logged operating expenses</p>
           </div>
-          <Btn type="button" variant="secondary" onClick={openExpenseModal} className="w-fit">
+          <button
+            type="button"
+            onClick={openExpenseModal}
+            className="text-xs font-semibold text-teal-600 hover:text-teal-700 bg-teal-50 px-3 py-1.5 rounded-lg transition w-fit"
+          >
             + Update Monthly Expenses
-          </Btn>
+          </button>
         </div>
 
         {totals.missingClinics.length > 0 && (
-          <div className="mx-5 mt-4 flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 p-3.5">
-            <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-700" aria-hidden="true" />
-            <div className="text-xs text-amber-950">
+          <div className="mx-5 mt-4 p-3.5 rounded-xl bg-amber-50 border border-amber-200/80 flex items-start gap-3">
+            <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+            <div className="text-xs text-amber-900">
               <p className="font-semibold">Incomplete Expense Data Detected</p>
-              <p className="mt-0.5">
+              <p className="mt-0.5 text-amber-800">
                 Missing monthly operating expense inputs for: {totals.missingClinics.join(", ")}.
                 Net profit for those clinics is withheld until expenses are entered.
               </p>
@@ -518,79 +518,30 @@ function PracticeAnalytics() {
           </div>
         )}
 
-        {/* Mobile Cards */}
-        <div className="divide-y divide-border md:hidden">
-          {clinicRows.map((row) => {
-            const hasExpenses = row.expenses !== null;
-            const net = hasExpenses ? row.revenue - (row.expenses ?? 0) : null;
-            return (
-              <div key={row.id} className="space-y-2 p-5 text-sm">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-bold text-foreground">{row.name}</span>
-                  <span className="text-xs font-semibold text-foreground/75">
-                    {row.completedVisits} visits
-                  </span>
-                </div>
-                <div className="flex justify-between text-xs">
-                  <span className="font-medium text-foreground/75">Gross Revenue</span>
-                  <span className="font-semibold text-foreground">
-                    PKR {row.revenue.toLocaleString()}
-                  </span>
-                </div>
-                <div className="flex justify-between text-xs">
-                  <span className="font-medium text-foreground/75">Logged Expenses</span>
-                  <span className="font-semibold text-foreground">
-                    {hasExpenses ? `PKR ${(row.expenses ?? 0).toLocaleString()}` : "Not entered"}
-                  </span>
-                </div>
-                <div className="flex justify-between text-xs">
-                  <span className="font-medium text-foreground/75">Net Profit</span>
-                  <span
-                    className={`font-bold ${
-                      !hasExpenses
-                        ? "text-muted-foreground"
-                        : (net ?? 0) >= 0
-                          ? "text-emerald-700"
-                          : "text-destructive"
-                    }`}
-                  >
-                    {!hasExpenses
-                      ? "Pending Input"
-                      : `${(net ?? 0) < 0 ? "-" : ""}PKR ${Math.abs(net ?? 0).toLocaleString()}`}
-                  </span>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-
-        {/* Desktop Table */}
-        <div className="mt-2 hidden overflow-x-auto md:block">
-          <table className="w-full border-collapse text-left">
+        <div className="overflow-x-auto mt-2">
+          <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="border-b border-border bg-muted/40 text-xs font-semibold uppercase tracking-wider text-foreground/75">
-                <th className="px-5 py-3">Clinic Name</th>
-                <th className="px-5 py-3">Completed Visits</th>
-                <th className="px-5 py-3">Gross Revenue</th>
-                <th className="px-5 py-3">Logged Expenses</th>
-                <th className="px-5 py-3">Net Profit</th>
-                <th className="px-5 py-3">Status</th>
+              <tr className="bg-slate-50/70 border-b border-slate-100 text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
+                <th className="py-3 px-5">Clinic Name</th>
+                <th className="py-3 px-5">Completed Visits</th>
+                <th className="py-3 px-5">Gross Revenue</th>
+                <th className="py-3 px-5">Logged Expenses</th>
+                <th className="py-3 px-5">Net Profit</th>
+                <th className="py-3 px-5">Status</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-border text-sm">
+            <tbody className="divide-y divide-slate-100 text-sm">
               {clinicRows.map((row) => {
                 const hasExpenses = row.expenses !== null;
                 const net = hasExpenses ? row.revenue - (row.expenses ?? 0) : null;
                 return (
-                  <tr key={row.id} className="transition hover:bg-muted/30">
-                    <td className="px-5 py-3.5 font-semibold text-foreground">{row.name}</td>
-                    <td className="px-5 py-3.5 font-medium text-foreground/80">
-                      {row.completedVisits} visits
-                    </td>
-                    <td className="px-5 py-3.5 font-semibold text-foreground">
+                  <tr key={row.id} className="hover:bg-slate-50/70 transition">
+                    <td className="py-3.5 px-5 font-semibold text-slate-900">{row.name}</td>
+                    <td className="py-3.5 px-5 text-slate-600">{row.completedVisits} visits</td>
+                    <td className="py-3.5 px-5 font-semibold text-slate-900">
                       PKR {row.revenue.toLocaleString()}
                     </td>
-                    <td className="px-5 py-3.5 font-medium text-foreground/80">
+                    <td className="py-3.5 px-5 text-slate-600">
                       {hasExpenses ? (
                         `PKR ${(row.expenses ?? 0).toLocaleString()}`
                       ) : (
@@ -604,33 +555,33 @@ function PracticeAnalytics() {
                       )}
                     </td>
                     <td
-                      className={`px-5 py-3.5 font-bold ${
+                      className={`py-3.5 px-5 font-bold ${
                         !hasExpenses
-                          ? "text-muted-foreground"
+                          ? "text-slate-400"
                           : (net ?? 0) >= 0
                             ? "text-emerald-700"
-                            : "text-destructive"
+                            : "text-rose-600"
                       }`}
                     >
                       {!hasExpenses
                         ? "Pending Input"
                         : `${(net ?? 0) < 0 ? "-" : ""}PKR ${Math.abs(net ?? 0).toLocaleString()}`}
                     </td>
-                    <td className="px-5 py-3.5">
+                    <td className="py-3.5 px-5">
                       {!hasExpenses ? (
-                        <span className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-800">
+                        <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-amber-50 text-amber-700 border border-amber-200">
                           Expense Input Needed
                         </span>
                       ) : (net ?? 0) > 50000 ? (
-                        <span className="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700">
+                        <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
                           High Performing
                         </span>
                       ) : (net ?? 0) >= 0 ? (
-                        <span className="inline-flex items-center rounded-full border border-blue-200 bg-blue-50 px-2.5 py-1 text-xs font-medium text-blue-700">
+                        <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-blue-50 text-blue-700 border border-blue-200">
                           Profitable
                         </span>
                       ) : (
-                        <span className="inline-flex items-center rounded-full border border-rose-200 bg-rose-50 px-2.5 py-1 text-xs font-medium text-rose-700">
+                        <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-rose-50 text-rose-700 border border-rose-200">
                           Underperforming (Loss)
                         </span>
                       )}
@@ -641,72 +592,77 @@ function PracticeAnalytics() {
             </tbody>
           </table>
         </div>
-      </section>
+      </div>
 
-      {/* Configure Monthly Clinic Expenses Dialog */}
-      <Dialog
-        open={expenseModalOpen}
-        onOpenChange={(open) => {
-          if (!open && !savingExpenses) setExpenseModalOpen(false);
-        }}
-      >
-        <DialogContent className="max-h-[90dvh] rounded-2xl">
-          <div className="border-b border-border pb-3 pr-8">
-            <DialogTitle className="text-lg font-bold sm:text-xl">
-              Clinic Operating Expenses
-            </DialogTitle>
-            <DialogDescription className="mt-0.5 text-xs font-medium text-foreground/75 sm:text-sm">
-              {activeMonthLabel}
-            </DialogDescription>
-          </div>
-          <form onSubmit={handleSaveExpenses} className="space-y-4">
-            <div className="max-h-[55vh] space-y-3 overflow-y-auto">
-              {clinicRows.map((row) => (
-                <div
-                  key={row.id}
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border p-3.5"
-                >
-                  <div>
-                    <p className="text-sm font-semibold text-foreground">{row.name}</p>
-                    <p className="text-xs font-medium text-foreground/75">
-                      Gross Revenue: PKR {row.revenue.toLocaleString()}
-                    </p>
-                  </div>
-                  <div className="w-40">
-                    <label className="mb-1 block text-xs font-semibold uppercase text-foreground/70">
-                      Expenses (PKR)
-                    </label>
-                    <input
-                      type="number"
-                      min={0}
-                      step={500}
-                      placeholder="Not entered"
-                      value={expenseDraft[row.id] ?? ""}
-                      onChange={(e) =>
-                        setExpenseDraft((prev) => ({ ...prev, [row.id]: e.target.value }))
-                      }
-                      className="h-10 w-full rounded-lg border border-input bg-card px-3 text-sm font-semibold text-foreground focus:border-primary focus:outline-none"
-                    />
-                  </div>
-                </div>
-              ))}
-            </div>
-            <div className="flex justify-end gap-2 pt-2">
-              <Btn
+      {/* Configure Monthly Clinic Expenses Modal */}
+      {expenseModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
+          <div className="bg-white rounded-2xl max-w-lg w-full shadow-xl border border-slate-200 overflow-hidden">
+            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
+              <div>
+                <h3 className="font-bold text-slate-900 text-lg">Clinic Operating Expenses</h3>
+                <p className="text-xs text-slate-500">{activeMonthLabel}</p>
+              </div>
+              <button
                 type="button"
-                variant="secondary"
-                disabled={savingExpenses}
                 onClick={() => setExpenseModalOpen(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100"
               >
-                Cancel
-              </Btn>
-              <Btn type="submit" disabled={savingExpenses}>
-                {savingExpenses ? "Saving…" : "Save Expenses"}
-              </Btn>
+                <X className="w-5 h-5" />
+              </button>
             </div>
-          </form>
-        </DialogContent>
-      </Dialog>
+            <form onSubmit={handleSaveExpenses} className="p-6 space-y-4">
+              <div className="space-y-3 max-h-[60vh] overflow-y-auto">
+                {clinicRows.map((row) => (
+                  <div
+                    key={row.id}
+                    className="p-3.5 rounded-xl border border-slate-200 flex items-center justify-between gap-3"
+                  >
+                    <div>
+                      <p className="text-sm font-semibold text-slate-900">{row.name}</p>
+                      <p className="text-xs text-slate-500">
+                        Gross Revenue: PKR {row.revenue.toLocaleString()}
+                      </p>
+                    </div>
+                    <div className="w-40">
+                      <label className="block text-[10px] font-semibold text-slate-400 uppercase mb-1">
+                        Expenses (PKR)
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        step={500}
+                        placeholder="Not entered"
+                        value={expenseDraft[row.id] ?? ""}
+                        onChange={(e) =>
+                          setExpenseDraft((prev) => ({ ...prev, [row.id]: e.target.value }))
+                        }
+                        className="w-full px-3 py-1.5 border border-slate-200 rounded-lg text-sm font-semibold text-slate-800 focus:outline-none focus:border-teal-500"
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div className="pt-2 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setExpenseModalOpen(false)}
+                  className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl transition"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingExpenses}
+                  className="px-4 py-2 text-xs font-semibold text-white bg-teal-600 hover:bg-teal-700 disabled:opacity-50 rounded-xl shadow-xs transition"
+                >
+                  {savingExpenses ? "Saving…" : "Save Expenses"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

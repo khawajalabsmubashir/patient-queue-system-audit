@@ -1,12 +1,9 @@
 import { useEffect, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { MapPin, Plus, SlidersHorizontal } from "lucide-react";
+import { MapPin, Plus, SlidersHorizontal, X } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/api/client";
 import { ClinicalLoading, invalidateClinicalCache, useClinicalData } from "@/components/clinical";
-import { SelectField } from "@/components/form-controls";
-import { Btn, Field, PageHeader } from "@/components/qc";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { formatTime12h } from "@/domain/date-format";
 import { useAuth } from "@/providers/auth-provider";
 import { friendlyError } from "@/services/errors";
@@ -38,6 +35,7 @@ function ClinicsAndSchedule() {
   const clinicsRemote = useClinicalData<ManagedClinic[]>("/admin/clinics");
   const [schedules, setSchedules] = useState<Record<string, ClinicScheduleInfo>>({});
 
+  // Modal state
   const [modalOpen, setModalOpen] = useState(false);
   const [editingClinic, setEditingClinic] = useState<ManagedClinic | null>(null);
   const [name, setName] = useState("");
@@ -82,7 +80,9 @@ function ClinicsAndSchedule() {
     if (clinic) {
       const sched = schedules[clinic.id];
       const daysFromWindows = Array.from(
-        new Set((sched?.windows ?? []).map((w) => DAY_LABELS[w.weekday] ?? "Mon")),
+        new Set(
+          (sched?.windows ?? []).map((w) => DAY_LABELS[w.weekday] ?? "Mon"),
+        ),
       );
       setEditingClinic(clinic);
       setName(clinic.name);
@@ -126,10 +126,7 @@ function ClinicsAndSchedule() {
     try {
       const cleanName = name.trim();
       const cleanLocation = location.trim();
-      const parts = cleanLocation
-        .split(",")
-        .map((s) => s.trim())
-        .filter(Boolean);
+      const parts = cleanLocation.split(",").map((s) => s.trim()).filter(Boolean);
       const city = editingClinic?.city || parts[parts.length - 1] || "Karachi";
       const area = editingClinic?.area || (parts.length > 1 ? parts[0] : "") || "";
 
@@ -192,29 +189,39 @@ function ClinicsAndSchedule() {
 
   return (
     <div className="space-y-6">
-      <PageHeader
-        title="Clinics & Availability"
-        sub="Configure working days, 12-hour time slots, and consultation fees in PKR."
-        right={
-          <Btn onClick={() => openModal()} className="w-full sm:w-auto">
-            <Plus className="size-4" aria-hidden="true" />
-            <span>Add New Clinic</span>
-          </Btn>
-        }
-      />
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div>
+          <h2 className="text-2xl font-bold text-slate-900 tracking-tight">
+            Clinics &amp; Availability
+          </h2>
+          <p className="text-sm text-slate-500 mt-0.5">
+            Configure working days, 12-hour time slots, and consultation fees in PKR.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => openModal()}
+          className="inline-flex items-center justify-center gap-2 bg-teal-600 hover:bg-teal-700 text-white text-sm font-semibold px-4 py-2.5 rounded-xl shadow-xs transition"
+        >
+          <Plus className="w-4 h-4" />
+          <span>Add New Clinic</span>
+        </button>
+      </div>
 
       {clinics.length === 0 ? (
-        <div className="surface p-8 text-center">
-          <p className="text-sm font-medium text-foreground/75">
+        <div className="bg-white rounded-2xl border border-slate-200/80 p-8 text-center">
+          <p className="text-sm text-slate-500">
             No clinics configured yet. Click &ldquo;Add New Clinic&rdquo; to set up your first practice location.
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
           {clinics.map((clinic) => {
             const sched = schedules[clinic.id];
             const daysList = Array.from(
-              new Set((sched?.windows ?? []).map((w) => DAY_LABELS[w.weekday] ?? "Mon")),
+              new Set(
+                (sched?.windows ?? []).map((w) => DAY_LABELS[w.weekday] ?? "Mon"),
+              ),
             ).sort(
               (a, b) =>
                 DISPLAY_DAY_ORDER.indexOf(a as (typeof DISPLAY_DAY_ORDER)[number]) -
@@ -229,51 +236,53 @@ function ClinicsAndSchedule() {
             return (
               <div
                 key={clinic.id}
-                className="surface flex flex-col justify-between gap-4 p-5 sm:p-6"
+                className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-6 flex flex-col justify-between gap-4"
               >
                 <div>
                   <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <h2 className="text-lg font-bold text-foreground">{clinic.name}</h2>
-                      <p className="mt-1 flex items-center gap-1.5 text-xs font-medium text-foreground/75 sm:text-sm">
-                        <MapPin className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
-                        <span className="truncate">
-                          {clinic.address || [clinic.area, clinic.city].filter(Boolean).join(", ")}
-                        </span>
+                    <div>
+                      <h3 className="font-bold text-slate-900 text-lg">{clinic.name}</h3>
+                      <p className="text-xs text-slate-500 mt-0.5 flex items-center gap-1.5">
+                        <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                        <span>{clinic.address || [clinic.area, clinic.city].filter(Boolean).join(", ")}</span>
                       </p>
                     </div>
-                    <span className="shrink-0 rounded-xl border border-primary/20 bg-primary-soft px-3 py-1 text-xs font-bold text-primary">
+                    <span className="text-xs font-bold text-teal-700 bg-teal-50 px-3 py-1 rounded-xl border border-teal-100 shrink-0">
                       PKR {feeValue.toLocaleString()}
                     </span>
                   </div>
 
-                  <div className="mt-4 space-y-2.5 border-t border-border pt-4 text-xs sm:text-sm">
+                  <div className="mt-4 pt-4 border-t border-slate-100 space-y-2.5 text-xs">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-medium text-foreground/75">Working Days</span>
-                      <span className="font-semibold text-foreground">
+                      <span className="text-slate-500">Working Days</span>
+                      <span className="font-semibold text-slate-800">
                         {daysList.length ? daysList.join(", ") : "Not configured"}
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-medium text-foreground/75">Timings</span>
-                      <span className="font-semibold text-foreground">
+                      <span className="text-slate-500">Timings</span>
+                      <span className="font-semibold text-slate-800">
                         {formatTime12h(start)} – {formatTime12h(end)}
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-medium text-foreground/75">Slot Duration</span>
-                      <span className="font-semibold text-foreground">
+                      <span className="text-slate-500">Slot Duration</span>
+                      <span className="font-semibold text-slate-800">
                         {slotMins} mins ({totalSlots} slots/day)
                       </span>
                     </div>
                   </div>
                 </div>
 
-                <div className="flex justify-end pt-2">
-                  <Btn type="button" variant="secondary" onClick={() => openModal(clinic)}>
-                    <SlidersHorizontal className="size-3.5" aria-hidden="true" />
+                <div className="pt-2 flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => openModal(clinic)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition"
+                  >
+                    <SlidersHorizontal className="w-3.5 h-3.5" />
                     <span>Edit Schedule</span>
-                  </Btn>
+                  </button>
                 </div>
               </div>
             );
@@ -281,125 +290,153 @@ function ClinicsAndSchedule() {
         </div>
       )}
 
-      {/* Add / Edit Clinic & Schedule Dialog */}
-      <Dialog
-        open={modalOpen}
-        onOpenChange={(open) => {
-          if (!open && !busy) setModalOpen(false);
-        }}
-      >
-        <DialogContent className="max-h-[90dvh] rounded-2xl">
-          <div className="border-b border-border pb-3 pr-8">
-            <DialogTitle className="text-lg font-bold sm:text-xl">
-              {editingClinic ? "Edit Clinic Schedule" : "Add New Clinic"}
-            </DialogTitle>
-            <DialogDescription className="mt-0.5 text-xs font-medium text-foreground/75 sm:text-sm">
-              Set clinic location, consultation fee, working days, and slot duration.
-            </DialogDescription>
-          </div>
-
-          <form onSubmit={handleSave} className="space-y-4">
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <Field
-                label="Clinic Name *"
-                required
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-              />
-              <Field
-                label="Consultation Fee (PKR) *"
-                type="number"
-                min={0}
-                step={100}
-                required
-                value={fee}
-                onChange={(e) => setFee(e.target.value)}
-              />
-            </div>
-
-            <Field
-              label="Location *"
-              required
-              placeholder="e.g., Block 4, Clifton, Karachi"
-              value={location}
-              onChange={(e) => setLocation(e.target.value)}
-            />
-
-            <div>
-              <span className="mb-1.5 block text-sm font-medium">Working Days *</span>
-              <div className="flex flex-wrap gap-2">
-                {DISPLAY_DAY_ORDER.map((day) => {
-                  const active = selectedDays.includes(day);
-                  return (
-                    <button
-                      key={day}
-                      type="button"
-                      onClick={() => toggleDay(day)}
-                      className={`rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
-                        active
-                          ? "border-primary bg-primary text-primary-foreground"
-                          : "border-border bg-card text-foreground hover:bg-muted"
-                      }`}
-                    >
-                      {day}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-              <Field
-                label="Start Time *"
-                type="time"
-                required
-                value={startTime}
-                onChange={(e) => setStartTime(e.target.value)}
-              />
-              <Field
-                label="End Time *"
-                type="time"
-                required
-                value={endTime}
-                onChange={(e) => setEndTime(e.target.value)}
-              />
-              <div className="block">
-                <label className="mb-1.5 block text-sm font-medium">Slot (Mins)</label>
-                <SelectField
-                  value={slotDuration}
-                  onChange={(e) => setSlotDuration(e.target.value)}
-                  className="h-11 w-full rounded-lg border border-input bg-card px-3 text-sm"
-                >
-                  <option value="15">15 mins</option>
-                  <option value="20">20 mins</option>
-                  <option value="30">30 mins</option>
-                  <option value="45">45 mins</option>
-                </SelectField>
-              </div>
-            </div>
-
-            {error && (
-              <p role="alert" className="text-sm text-destructive">
-                {error}
-              </p>
-            )}
-
-            <div className="flex justify-end gap-2 pt-2">
-              <Btn
+      {/* Add / Edit Clinic & Schedule Modal */}
+      {modalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
+          <div className="bg-white rounded-2xl max-w-lg w-full shadow-xl border border-slate-200 overflow-hidden">
+            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
+              <h3 className="font-bold text-slate-900 text-lg">
+                {editingClinic ? "Edit Clinic Schedule" : "Add New Clinic"}
+              </h3>
+              <button
                 type="button"
-                variant="secondary"
-                disabled={busy}
                 onClick={() => setModalOpen(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100"
               >
-                Cancel
-              </Btn>
-              <Btn type="submit" disabled={busy}>
-                {busy ? "Saving…" : "Save Clinic"}
-              </Btn>
+                <X className="w-5 h-5" />
+              </button>
             </div>
-          </form>
-        </DialogContent>
-      </Dialog>
+            <form onSubmit={handleSave} className="p-6 space-y-4 max-h-[82vh] overflow-y-auto">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Clinic Name
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    className="w-full px-3.5 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-teal-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Consultation Fee (PKR)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    step={100}
+                    required
+                    value={fee}
+                    onChange={(e) => setFee(e.target.value)}
+                    className="w-full px-3.5 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-teal-500"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Location</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g., Block 4, Clifton, Karachi"
+                  value={location}
+                  onChange={(e) => setLocation(e.target.value)}
+                  className="w-full px-3.5 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-teal-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Working Days
+                </label>
+                <div className="flex flex-wrap gap-2">
+                  {DISPLAY_DAY_ORDER.map((day) => {
+                    const active = selectedDays.includes(day);
+                    return (
+                      <button
+                        key={day}
+                        type="button"
+                        onClick={() => toggleDay(day)}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition ${
+                          active
+                            ? "bg-teal-600 text-white border-teal-600"
+                            : "border-slate-200 text-slate-600 hover:bg-slate-50"
+                        }`}
+                      >
+                        {day}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Start Time
+                  </label>
+                  <input
+                    type="time"
+                    required
+                    value={startTime}
+                    onChange={(e) => setStartTime(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-teal-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    End Time
+                  </label>
+                  <input
+                    type="time"
+                    required
+                    value={endTime}
+                    onChange={(e) => setEndTime(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-teal-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Slot (Mins)
+                  </label>
+                  <select
+                    value={slotDuration}
+                    onChange={(e) => setSlotDuration(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-xl text-sm bg-white focus:outline-none focus:border-teal-500"
+                  >
+                    <option value="15">15 mins</option>
+                    <option value="20">20 mins</option>
+                    <option value="30">30 mins</option>
+                    <option value="45">45 mins</option>
+                  </select>
+                </div>
+              </div>
+
+              {error && <p className="text-xs text-rose-600">{error}</p>}
+
+              <div className="pt-2 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setModalOpen(false)}
+                  className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl transition"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="px-4 py-2 text-xs font-semibold text-white bg-teal-600 hover:bg-teal-700 disabled:opacity-50 rounded-xl shadow-xs transition"
+                >
+                  {busy ? "Saving…" : "Save Clinic"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

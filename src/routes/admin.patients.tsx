@@ -1,12 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { createFileRoute, Link, useSearch } from "@tanstack/react-router";
-import { ArrowLeft, Download, Printer } from "lucide-react";
+import { ArrowLeft, Download, Printer, X } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/api/client";
 import { ClinicalLoading, invalidateClinicalCache, useClinicalData } from "@/components/clinical";
-import { SelectField } from "@/components/form-controls";
-import { Btn, PageHeader } from "@/components/qc";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { formatDateOnly, formatTime12h } from "@/domain/date-format";
 import { ageOnDate } from "@/domain/patient-demographics";
 import { uploadPrivateFile } from "@/lib/private-upload";
@@ -63,6 +60,7 @@ function PatientConsultationView() {
     if (searchParams.appointmentId) setSelectedAppointmentId(searchParams.appointmentId);
   }, [searchParams.patientId, searchParams.appointmentId]);
 
+  // Auto-select first patient when list loads and none is selected
   useEffect(() => {
     if (!selectedPatientId && patients.length > 0 && patients[0]) {
       setSelectedPatientId(patients[0].id);
@@ -78,6 +76,7 @@ function PatientConsultationView() {
     activePatientId ? `/admin/documents?patientId=${encodeURIComponent(activePatientId)}` : null,
   );
 
+  // Match active appointment for this patient
   const activeAppointment = useMemo(() => {
     if (!activePatientId) return null;
     if (selectedAppointmentId) {
@@ -89,7 +88,8 @@ function PatientConsultationView() {
     return (
       allAppointments.find(
         (a) =>
-          a.patientId === activePatientId && !["cancelled", "no_show"].includes(a.status),
+          a.patientId === activePatientId &&
+          !["cancelled", "no_show"].includes(a.status),
       ) ?? null
     );
   }, [activePatientId, selectedAppointmentId, allAppointments]);
@@ -100,14 +100,17 @@ function PatientConsultationView() {
       : null,
   );
 
+  // Prescription form state
   const [diagnosis, setDiagnosis] = useState("");
   const [rxNotes, setRxNotes] = useState("");
   const [followUp, setFollowUp] = useState("");
   const [submittingRx, setSubmittingRx] = useState(false);
 
+  // Previous prescription viewer modal
   const [selectedOldRxIndex, setSelectedOldRxIndex] = useState("0");
   const [modalRx, setModalRx] = useState<ClinicalVisit | null>(null);
 
+  // Attach report form state
   const [reportTitle, setReportTitle] = useState("");
   const [reportFile, setReportFile] = useState<File | null>(null);
   const [uploadingReport, setUploadingReport] = useState(false);
@@ -132,7 +135,10 @@ function PatientConsultationView() {
     e.preventDefault();
     if (!activePatientId) return;
     const clinicId =
-      activeAppointment?.clinicId || inProgressVisit?.clinicId || clinics[0]?.id || "";
+      activeAppointment?.clinicId ||
+      inProgressVisit?.clinicId ||
+      clinics[0]?.id ||
+      "";
     if (!clinicId) {
       toast.error("No clinic available for this consultation.");
       return;
@@ -277,26 +283,31 @@ function PatientConsultationView() {
 
   return (
     <div className="space-y-6">
-      <PageHeader
-        title="Patient Consultation"
-        sub="Select a patient, review complaints and reports, and submit prescriptions."
-        right={
-          <Link to="/admin">
-            <Btn variant="secondary" className="w-full sm:w-auto">
-              <ArrowLeft className="size-4" aria-hidden="true" />
-              <span>Back to Appointments</span>
-            </Btn>
-          </Link>
-        }
-      />
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div>
+          <h2 className="text-2xl font-bold text-slate-900 tracking-tight">
+            Patient Consultation
+          </h2>
+          <p className="text-sm text-slate-500 mt-0.5">
+            Select a patient on the left or examine directly, write prescriptions with follow-up notes, and attach reports.
+          </p>
+        </div>
+        <Link
+          to="/admin"
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold rounded-xl transition w-fit"
+        >
+          <ArrowLeft className="w-3.5 h-3.5" />
+          <span>Back to Appointments</span>
+        </Link>
+      </div>
 
-      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Left Side: Patient Selection List */}
-        <aside className="surface overflow-hidden lg:col-span-4">
-          <div className="space-y-2.5 border-b border-border bg-muted/40 px-4 py-3.5">
+        <aside className="lg:col-span-4 bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
+          <div className="px-4 py-3.5 border-b border-slate-100 bg-slate-50/60 space-y-2.5">
             <div>
-              <h2 className="text-sm font-bold text-foreground">Patients</h2>
-              <p className="mt-0.5 text-xs font-medium text-foreground/75">
+              <h3 className="font-bold text-slate-900 text-sm">Patients</h3>
+              <p className="text-[11px] text-slate-500 mt-0.5">
                 Search by disease, symptom, or patient name
               </p>
             </div>
@@ -305,22 +316,22 @@ function PatientConsultationView() {
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search disease or keyword (e.g., fever)..."
-              className="h-10 w-full rounded-xl border border-input bg-card px-3.5 text-xs text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none sm:text-sm"
+              className="w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-teal-500"
             />
           </div>
 
-          <div className="max-h-[45vh] divide-y divide-border overflow-y-auto lg:max-h-[70vh]">
+          <div className="divide-y divide-slate-100 max-h-[70vh] overflow-y-auto">
             {!patientsRemote.data ? (
               <div className="p-4">
                 <ClinicalLoading error={patientsRemote.error} retry={patientsRemote.reload} />
               </div>
             ) : patients.length === 0 ? (
               <div className="px-4 py-8 text-center">
-                <p className="text-sm font-semibold text-foreground">
+                <p className="text-xs font-semibold text-slate-600">
                   No matching patient records found
                 </p>
-                <p className="mt-1 text-xs font-medium text-foreground/70">
-                  Try another keyword such as &ldquo;fever&rdquo;, &ldquo;cough&rdquo;, or &ldquo;thyroid&rdquo;.
+                <p className="text-[11px] text-slate-400 mt-1">
+                  Try another disease or keyword such as &ldquo;fever&rdquo;, &ldquo;cough&rdquo;, or &ldquo;thyroid&rdquo;.
                 </p>
               </div>
             ) : (
@@ -335,26 +346,28 @@ function PatientConsultationView() {
                       setSelectedPatientId(pat.id);
                       setSelectedAppointmentId(patApt?.id ?? "");
                     }}
-                    className={`flex w-full items-start justify-between gap-3 border-l-4 px-4 py-3.5 text-left transition ${
+                    className={`w-full text-left px-4 py-3.5 transition flex items-start justify-between gap-3 border-l-4 ${
                       isSelected
-                        ? "border-primary bg-primary-soft/60"
-                        : "border-transparent bg-card hover:bg-muted/40"
+                        ? "bg-teal-50/90 border-teal-600"
+                        : "bg-white hover:bg-slate-50 border-transparent"
                     }`}
                   >
                     <div className="min-w-0">
-                      <p className="truncate text-sm font-semibold text-foreground">
+                      <p
+                        className={`text-sm font-semibold truncate ${
+                          isSelected ? "text-teal-900" : "text-slate-900"
+                        }`}
+                      >
                         {pat.full_name}
                       </p>
-                      <p className="mt-0.5 truncate text-xs font-medium text-foreground/75">
-                        {pat.phone}
-                      </p>
-                      <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                      <p className="text-xs text-slate-500 mt-0.5 truncate">{pat.phone}</p>
+                      <p className="text-[11px] text-slate-400 mt-0.5 truncate">
                         {pat.clinic_name || "General Record"}
                       </p>
                     </div>
                     {patApt && (
                       <span
-                        className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold capitalize ${
+                        className={`text-[11px] font-semibold px-2 py-0.5 rounded-full shrink-0 capitalize ${
                           patApt.status === "completed"
                             ? "bg-emerald-50 text-emerald-700"
                             : "bg-blue-50 text-blue-700"
@@ -371,25 +384,25 @@ function PatientConsultationView() {
         </aside>
 
         {/* Right Side: Active Patient Consultation Workspace */}
-        <div className="space-y-5 lg:col-span-8">
+        <div className="lg:col-span-8 space-y-5">
           {!activePatientId ? (
-            <div className="surface p-8 text-center text-sm font-medium text-muted-foreground">
+            <div className="bg-white rounded-2xl border border-slate-200/80 p-8 text-center text-sm text-slate-500">
               Select a patient from the list to begin consultation.
             </div>
           ) : !recordRemote.data ? (
-            <div className="surface p-6">
+            <div className="bg-white rounded-2xl border border-slate-200/80 p-6">
               <ClinicalLoading error={recordRemote.error} retry={recordRemote.reload} />
             </div>
           ) : (
             <>
               {/* Booking Form Summary */}
-              <div className="surface space-y-4 p-5 sm:p-6">
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
-                  <div className="min-w-0">
-                    <h2 className="text-lg font-bold text-foreground">
+              <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-6 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-100">
+                  <div>
+                    <h3 className="font-bold text-slate-900 text-lg">
                       {patientProfile?.fullName}
-                    </h2>
-                    <p className="mt-0.5 text-xs font-medium text-foreground/75 sm:text-sm">
+                    </h3>
+                    <p className="text-xs text-slate-500 mt-0.5">
                       {patientProfile?.phone}
                       {patientAge !== null ? ` · ${patientAge} yrs` : ""}
                       {activeAppointment
@@ -399,39 +412,37 @@ function PatientConsultationView() {
                   </div>
 
                   {completedVisits.length > 0 && (
-                    <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-                      <SelectField
-                        aria-label="Previous prescriptions"
+                    <div className="flex items-center gap-2">
+                      <select
                         value={selectedOldRxIndex}
                         onChange={(e) => setSelectedOldRxIndex(e.target.value)}
-                        className="h-10 min-w-[180px] flex-1 rounded-xl border border-input bg-card px-3 text-xs font-medium sm:flex-none"
+                        className="text-xs font-medium bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-700 focus:outline-none focus:border-teal-500"
                       >
                         {completedVisits.map((v, idx) => (
                           <option key={v.id} value={String(idx)}>
                             {formatDateOnly(v.visitAt)} — {v.diagnosis || "Consultation"}
                           </option>
                         ))}
-                      </SelectField>
-                      <Btn
+                      </select>
+                      <button
                         type="button"
-                        variant="secondary"
                         onClick={() => {
                           const rx = completedVisits[Number(selectedOldRxIndex)];
                           if (rx) setModalRx(rx);
                         }}
-                        className="h-10 px-3.5 text-xs font-semibold"
+                        className="px-3.5 py-2 text-xs font-semibold text-teal-700 bg-teal-50 hover:bg-teal-100 rounded-xl transition whitespace-nowrap"
                       >
                         View Prescription
-                      </Btn>
+                      </button>
                     </div>
                   )}
                 </div>
 
                 <div>
-                  <p className="mb-1.5 text-xs font-bold uppercase tracking-wider text-foreground/75">
+                  <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1.5">
                     Reason / Patient Complaint
                   </p>
-                  <div className="min-h-[76px] rounded-xl border border-border bg-muted/40 p-4 text-sm leading-relaxed text-foreground">
+                  <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/70 text-sm text-slate-800 leading-relaxed min-h-[76px]">
                     {contextRemote.data?.patientNotes ||
                       activeAppointment?.reason ||
                       "General clinical consultation & prescription review"}
@@ -440,23 +451,25 @@ function PatientConsultationView() {
               </div>
 
               {/* Write Prescription Form */}
-              <div className="surface p-5 sm:p-6">
-                <h3 className="mb-4 text-base font-bold text-foreground">Write Prescription</h3>
+              <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-6">
+                <h4 className="font-bold text-slate-900 text-base mb-4">Write Prescription</h4>
                 <form onSubmit={handleSubmitPrescription} className="space-y-4">
                   <div>
-                    <label className="mb-1.5 block text-sm font-medium">Diagnosis *</label>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                      Diagnosis
+                    </label>
                     <input
                       type="text"
                       required
                       value={diagnosis}
                       onChange={(e) => setDiagnosis(e.target.value)}
                       placeholder="e.g., Acute Viral Upper Respiratory Infection"
-                      className="h-11 w-full rounded-lg border border-input bg-card px-3.5 text-sm outline-none transition placeholder:text-muted-foreground/70 focus:border-primary focus:ring-4 focus:ring-primary/10"
+                      className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-teal-500"
                     />
                   </div>
                   <div>
-                    <label className="mb-1.5 block text-sm font-medium">
-                      Medicines &amp; Dosage Instructions *
+                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                      Medicines &amp; Dosage Instructions
                     </label>
                     <textarea
                       rows={4}
@@ -464,77 +477,80 @@ function PatientConsultationView() {
                       value={rxNotes}
                       onChange={(e) => setRxNotes(e.target.value)}
                       placeholder="1. Tab. Paracetamol 500mg — 1 tab every 8 hours after meals..."
-                      className="w-full rounded-lg border border-input bg-card p-3.5 text-sm outline-none transition placeholder:text-muted-foreground/70 focus:border-primary focus:ring-4 focus:ring-primary/10"
+                      className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-teal-500"
                     />
                   </div>
                   <div>
-                    <label className="mb-1.5 block text-sm font-medium">
-                      Follow-Up Message{" "}
-                      <span className="font-normal text-muted-foreground">(Optional)</span>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                      Follow-Up Message
                     </label>
                     <input
                       type="text"
                       value={followUp}
                       onChange={(e) => setFollowUp(e.target.value)}
                       placeholder="e.g., Follow up in 7 days if symptoms persist"
-                      className="h-11 w-full rounded-lg border border-input bg-card px-3.5 text-sm outline-none transition placeholder:text-muted-foreground/70 focus:border-primary focus:ring-4 focus:ring-primary/10"
+                      className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-teal-500"
                     />
                   </div>
-                  <div className="flex justify-end pt-1">
-                    <Btn type="submit" disabled={submittingRx} className="w-full sm:w-auto">
+                  <div className="pt-1 flex justify-end">
+                    <button
+                      type="submit"
+                      disabled={submittingRx}
+                      className="px-5 py-2.5 bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white text-xs font-semibold rounded-xl shadow-xs transition"
+                    >
                       {submittingRx
                         ? "Submitting…"
                         : "Submit Prescription & Complete Visit"}
-                    </Btn>
+                    </button>
                   </div>
                 </form>
               </div>
 
               {/* Medical Reports Section */}
-              <div className="surface space-y-4 p-5 sm:p-6">
-                <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+              <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-6 space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                   <div>
-                    <h3 className="text-base font-bold text-foreground">Medical Reports</h3>
-                    <p className="text-xs font-medium text-foreground/75 sm:text-sm">
+                    <h4 className="font-bold text-slate-900 text-base">Medical Reports</h4>
+                    <p className="text-xs text-slate-500">
                       Patient-uploaded reports and doctor clinical attachments
                     </p>
                   </div>
+                  <form onSubmit={handleAttachReport} className="flex flex-wrap items-center gap-2">
+                    <input
+                      type="text"
+                      required
+                      value={reportTitle}
+                      onChange={(e) => setReportTitle(e.target.value)}
+                      placeholder="Report title (e.g., Chest X-Ray)"
+                      className="px-3 py-2 border border-slate-200 rounded-xl text-xs focus:outline-none focus:border-teal-500"
+                    />
+                    <input
+                      type="file"
+                      accept=".pdf,image/jpeg,image/png"
+                      onChange={(e) => setReportFile(e.target.files?.[0] ?? null)}
+                      className="text-xs text-slate-600 max-w-[180px]"
+                    />
+                    <button
+                      type="submit"
+                      disabled={uploadingReport}
+                      className="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-semibold rounded-xl transition whitespace-nowrap"
+                    >
+                      {uploadingReport ? "Uploading…" : "+ Attach Report"}
+                    </button>
+                  </form>
                 </div>
-
-                <form
-                  onSubmit={handleAttachReport}
-                  className="flex flex-col gap-2.5 rounded-xl border border-border bg-muted/30 p-3.5 sm:flex-row sm:items-center"
-                >
-                  <input
-                    type="text"
-                    required
-                    value={reportTitle}
-                    onChange={(e) => setReportTitle(e.target.value)}
-                    placeholder="Report title (e.g., Chest X-Ray)"
-                    className="h-10 flex-1 rounded-lg border border-input bg-card px-3 text-xs text-foreground focus:border-primary focus:outline-none sm:text-sm"
-                  />
-                  <input
-                    type="file"
-                    accept=".pdf,image/jpeg,image/png"
-                    onChange={(e) => setReportFile(e.target.files?.[0] ?? null)}
-                    className="text-xs text-foreground sm:max-w-[200px]"
-                  />
-                  <Btn type="submit" disabled={uploadingReport} className="h-10 shrink-0 text-xs">
-                    {uploadingReport ? "Uploading…" : "+ Attach Report"}
-                  </Btn>
-                </form>
 
                 <div className="space-y-2.5">
                   {attachments.map((att) => (
                     <div
                       key={att.id}
-                      className="flex items-center justify-between gap-3 rounded-xl border border-border bg-muted/40 p-3"
+                      className="p-3 rounded-xl bg-slate-50 border border-slate-200/70 flex items-center justify-between gap-3"
                     >
                       <div className="min-w-0">
-                        <p className="truncate text-xs font-semibold text-foreground sm:text-sm">
+                        <p className="text-xs font-semibold text-slate-900 truncate">
                           {att.title || att.filename}
                         </p>
-                        <p className="mt-0.5 text-xs font-medium text-foreground/70">
+                        <p className="text-[11px] text-slate-500 mt-0.5">
                           {formatDateOnly(att.createdAt)} &bull; Uploaded by Patient &bull;{" "}
                           {att.filename}
                         </p>
@@ -543,12 +559,12 @@ function PatientConsultationView() {
                         <button
                           type="button"
                           onClick={() => void handleDownloadAttachment(att.id)}
-                          className="shrink-0 rounded-lg bg-primary-soft px-2.5 py-1 text-xs font-semibold text-primary hover:bg-primary/15"
+                          className="text-[11px] font-semibold text-teal-700 bg-teal-50 hover:bg-teal-100 px-2.5 py-1 rounded-lg shrink-0"
                         >
                           Download
                         </button>
                       ) : (
-                        <span className="shrink-0 rounded-lg bg-muted px-2.5 py-1 text-xs font-semibold text-muted-foreground">
+                        <span className="text-[11px] font-semibold text-slate-500 bg-slate-100 px-2.5 py-1 rounded-lg shrink-0">
                           {att.status}
                         </span>
                       )}
@@ -558,13 +574,13 @@ function PatientConsultationView() {
                   {documents.map((doc) => (
                     <div
                       key={doc.id}
-                      className="flex items-center justify-between gap-3 rounded-xl border border-border bg-muted/40 p-3"
+                      className="p-3 rounded-xl bg-slate-50 border border-slate-200/70 flex items-center justify-between gap-3"
                     >
                       <div className="min-w-0">
-                        <p className="truncate text-xs font-semibold text-foreground sm:text-sm">
+                        <p className="text-xs font-semibold text-slate-900 truncate">
                           {doc.title}
                         </p>
-                        <p className="mt-0.5 text-xs font-medium text-foreground/70">
+                        <p className="text-[11px] text-slate-500 mt-0.5">
                           {formatDateOnly(doc.created_at)} &bull; {doc.clinic_name} &bull;{" "}
                           {doc.original_filename}
                         </p>
@@ -572,7 +588,7 @@ function PatientConsultationView() {
                       <button
                         type="button"
                         onClick={() => void handleDownloadDocument(doc.id)}
-                        className="shrink-0 rounded-lg bg-primary-soft px-2.5 py-1 text-xs font-semibold text-primary hover:bg-primary/15"
+                        className="text-[11px] font-semibold text-teal-700 bg-teal-50 hover:bg-teal-100 px-2.5 py-1 rounded-lg shrink-0"
                       >
                         Download
                       </button>
@@ -580,9 +596,7 @@ function PatientConsultationView() {
                   ))}
 
                   {attachments.length === 0 && documents.length === 0 && (
-                    <p className="text-xs font-medium text-muted-foreground">
-                      No medical reports uploaded yet.
-                    </p>
+                    <p className="text-xs text-slate-400">No medical reports uploaded yet.</p>
                   )}
                 </div>
               </div>
@@ -591,80 +605,88 @@ function PatientConsultationView() {
         </div>
       </div>
 
-      {/* Old Prescription Viewer Dialog */}
-      <Dialog
-        open={modalRx !== null}
-        onOpenChange={(open) => {
-          if (!open) setModalRx(null);
-        }}
-      >
-        <DialogContent className="max-h-[90dvh] rounded-2xl">
-          {modalRx && (
-            <>
-              <div className="border-b border-border pb-3 pr-8">
-                <DialogTitle className="text-lg font-bold sm:text-xl">Prescription</DialogTitle>
-                <DialogDescription className="mt-0.5 text-xs font-medium text-foreground/75 sm:text-sm">
+      {/* Old Prescription Viewer Modal */}
+      {modalRx && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
+          <div className="bg-white rounded-2xl max-w-xl w-full shadow-xl border border-slate-200 overflow-hidden">
+            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
+              <div>
+                <h3 className="font-bold text-slate-900 text-lg">Prescription</h3>
+                <p className="text-xs text-slate-500">
                   {modalRx.patientName} &bull; {modalRx.clinicName} &bull;{" "}
                   {formatDateOnly(modalRx.visitAt)}
-                </DialogDescription>
+                </p>
               </div>
+              <button
+                type="button"
+                onClick={() => setModalRx(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
 
-              <div className="space-y-4 text-sm">
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-muted/40 p-3.5">
-                  <div>
-                    <p className="text-xs font-bold uppercase text-foreground/70">Patient</p>
-                    <p className="font-semibold text-foreground">{modalRx.patientName}</p>
-                  </div>
-                  <div className="text-right">
-                    <p className="text-xs font-bold uppercase text-foreground/70">Date</p>
-                    <p className="font-semibold text-foreground">
-                      {formatDateOnly(modalRx.visitAt)}
-                    </p>
-                  </div>
+            <div className="p-6 space-y-4 max-h-[75vh] overflow-y-auto text-sm">
+              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/70 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="text-[11px] font-semibold text-slate-400 uppercase">Patient</p>
+                  <p className="font-semibold text-slate-900">{modalRx.patientName}</p>
                 </div>
-
-                <div className="space-y-3 rounded-xl border border-border bg-muted/40 p-4">
-                  <div>
-                    <p className="text-xs font-bold uppercase text-foreground/70">Diagnosis</p>
-                    <p className="mt-0.5 font-semibold text-foreground">
-                      {modalRx.diagnosis || modalRx.patientSummary || "Clinical consultation"}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-xs font-bold uppercase text-foreground/70">
-                      Medicines &amp; Instructions
-                    </p>
-                    <p className="mt-0.5 whitespace-pre-line text-foreground">
-                      {formatVisitRxText(modalRx) || "No medicines recorded."}
-                    </p>
-                  </div>
-                  {modalRx.followUpInstructions && (
-                    <div className="border-t border-border pt-2.5">
-                      <p className="text-xs font-bold uppercase text-foreground/70">Follow-Up</p>
-                      <p className="mt-0.5 text-foreground">{modalRx.followUpInstructions}</p>
-                    </div>
-                  )}
+                <div className="text-right">
+                  <p className="text-[11px] font-semibold text-slate-400 uppercase">Date</p>
+                  <p className="font-semibold text-slate-800">
+                    {formatDateOnly(modalRx.visitAt)}
+                  </p>
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center justify-end gap-2.5 pt-2 print:hidden">
-                <a
-                  download
-                  href={`/api/admin/visits/${encodeURIComponent(modalRx.id)}/prescription-pdf`}
-                  className="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-border bg-card px-4 text-sm font-medium text-foreground hover:bg-muted"
-                >
-                  <Download className="size-4" aria-hidden="true" />
-                  <span>Download</span>
-                </a>
-                <Btn type="button" onClick={() => window.print()}>
-                  <Printer className="size-4" aria-hidden="true" />
-                  <span>Print</span>
-                </Btn>
+              <div className="p-5 rounded-xl bg-slate-50 border border-slate-200/70 space-y-3">
+                <div>
+                  <p className="text-[11px] font-semibold text-slate-400 uppercase">Diagnosis</p>
+                  <p className="font-semibold text-slate-900">
+                    {modalRx.diagnosis || modalRx.patientSummary || "Clinical consultation"}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[11px] font-semibold text-slate-400 uppercase">
+                    Medicines &amp; Instructions
+                  </p>
+                  <p className="text-slate-800 whitespace-pre-line">
+                    {formatVisitRxText(modalRx) || "No medicines recorded."}
+                  </p>
+                </div>
+                {modalRx.followUpInstructions && (
+                  <div className="pt-2 border-t border-slate-200/70">
+                    <p className="text-[11px] font-semibold text-slate-400 uppercase">
+                      Follow-Up
+                    </p>
+                    <p className="text-slate-700">{modalRx.followUpInstructions}</p>
+                  </div>
+                )}
               </div>
-            </>
-          )}
-        </DialogContent>
-      </Dialog>
+            </div>
+
+            <div className="px-6 py-4 bg-slate-50 border-t border-slate-100 flex items-center justify-end gap-2.5">
+              <a
+                download
+                href={`/api/admin/visits/${encodeURIComponent(modalRx.id)}/prescription-pdf`}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-100 rounded-xl transition"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Download</span>
+              </a>
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-teal-600 hover:bg-teal-700 rounded-xl shadow-xs transition"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>Print</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

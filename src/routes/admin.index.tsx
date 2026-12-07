@@ -1,28 +1,21 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { CalendarCheck, Layers } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/api/client";
-import { AppointmentSlotPicker } from "@/components/appointment-slot-picker";
-import { ClinicalLoading, useClinicalData } from "@/components/clinical";
-import { SelectField } from "@/components/form-controls";
-import { Btn } from "@/components/qc";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import {
-  clinicTodayKey,
-  formatDateOnly,
-  formatLongGreetingDate,
-  formatTime12h,
-} from "@/domain/date-format";
+import { useClinicalData, ClinicalLoading } from "@/components/clinical";
 import { useAuth } from "@/providers/auth-provider";
 import { useClinicContext } from "@/providers/clinic-provider";
+import { clinicTodayKey, formatDateOnly, formatLongGreetingDate, formatTime12h } from "@/domain/date-format";
 import { friendlyError } from "@/services/errors";
 import type { Appointment, ManagedClinic } from "@/types/local";
 import type { TodayState } from "@/types/workflow";
+import { AppointmentSlotPicker } from "@/components/appointment-slot-picker";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 
 export const Route = createFileRoute("/admin/")({ component: DoctorHomeOverview });
 
-const BAR_COLORS = ["bg-indigo-500", "bg-primary", "bg-amber-600", "bg-purple-500"];
+const BAR_COLORS = ["bg-primary", "bg-sky-500", "bg-amber-600", "bg-violet-500"];
 
 const DISEASE_SYNONYMS: Record<string, string[]> = {
   fever: ["febrile", "pyrexia", "temperature", "chills"],
@@ -73,14 +66,16 @@ function statusPillClass(status: string): string {
       return "bg-rose-50 text-rose-700 border-rose-200";
     case "checked_in":
     case "confirmed":
-      return "bg-primary-soft text-primary border-primary/25";
+      return "bg-primary-soft text-primary border-primary/20";
     default:
       return "bg-blue-50 text-blue-700 border-blue-200";
   }
 }
 
 function formatStatusLabel(status: string): string {
-  return status.replaceAll("_", " ").replace(/^\w/, (ch) => ch.toUpperCase());
+  return status
+    .replaceAll("_", " ")
+    .replace(/^\w/, (ch) => ch.toUpperCase());
 }
 
 export function DoctorHomeOverview() {
@@ -132,14 +127,8 @@ export function DoctorHomeOverview() {
     return allAppointments.filter((a) => a.scheduledAt.slice(0, 10) === todayKey);
   }, [todayRemote.data?.appointments, allAppointments, todayKey]);
 
-  // Only today and upcoming active appointments (exclude past, cancelled, and no-show)
-  const upcomingAndTodayAppointments = useMemo(
-    () =>
-      allAppointments.filter(
-        (a) =>
-          a.scheduledAt.slice(0, 10) >= todayKey &&
-          !["cancelled", "no_show"].includes(a.status),
-      ),
+  const todayAndUpcomingAppointments = useMemo(
+    () => allAppointments.filter((appointment) => appointment.scheduledAt.slice(0, 10) >= todayKey),
     [allAppointments, todayKey],
   );
 
@@ -149,8 +138,7 @@ export function DoctorHomeOverview() {
       .filter((apt) => {
         if (clinicFilter !== "all" && apt.clinicId !== clinicFilter) return false;
         if (!terms.length) return true;
-        const haystack =
-          `${apt.patientName} ${apt.clinicName} ${apt.reason} ${apt.status}`.toLowerCase();
+        const haystack = `${apt.patientName} ${apt.clinicName} ${apt.reason} ${apt.status}`.toLowerCase();
         return terms.some((t) => haystack.includes(t));
       })
       .sort((a, b) => a.scheduledAt.localeCompare(b.scheduledAt));
@@ -160,36 +148,29 @@ export function DoctorHomeOverview() {
     return <ClinicalLoading error={todayRemote.error} retry={todayRemote.reload} />;
   }
 
-  // Prevent "Dr. clinic" flash on page reload
-  const brandingLoaded = !primaryClinicId || brandingRemote.data !== null || Boolean(brandingRemote.error);
-  const doctorFullName = brandingRemote.data?.doctor?.full_name?.trim() ?? "";
-  const profileName = profile?.fullName?.trim() ?? "";
-  const isGenericAdminName = /^(clinic(\s+administrator)?|administrator|admin|doctor)$/i.test(
-    profileName,
-  );
-  const resolvedName = doctorFullName || (!isGenericAdminName ? profileName : "");
-  const cleanFirstName = resolvedName.replace(/^Dr\.?\s*/i, "").split(/\s+/)[0] ?? "";
-  const greetingText = !brandingLoaded
-    ? greetingPrefix()
-    : cleanFirstName
-      ? `${greetingPrefix()}, Dr. ${cleanFirstName}`
-      : `${greetingPrefix()}, Doctor`;
+  const rawDoctorName =
+    brandingRemote.data?.doctor?.full_name?.trim() || profile?.fullName || "Doctor";
+  const firstName = rawDoctorName.replace(/^Dr\.?\s*/i, "").split(/\s+/)[0] || "Doctor";
+  const totalAllCount = todayAndUpcomingAppointments.length || 1;
 
-  const totalUpcomingCount = upcomingAndTodayAppointments.length || todaysAppointments.length || 1;
+  const openReschedule = (apt: Appointment) => {
+    setRescheduleApt(apt);
+    setRescheduleError("");
+  };
 
-  const handleConfirmReschedule = async (e: FormEvent<HTMLFormElement>) => {
+  const handleConfirmReschedule = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!rescheduleApt) return;
-    const form = new FormData(e.currentTarget);
-    const scheduledAt = String(form.get("scheduledAt") ?? "");
-    if (!scheduledAt) {
-      setRescheduleError("Please select an available time slot.");
+    const formData = new FormData(e.currentTarget);
+    const scheduledAt = String(formData.get("scheduledAt") ?? "");
+    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(scheduledAt)) {
+      setRescheduleError("Choose an available date and time before confirming.");
       return;
     }
     setRescheduleBusy(true);
     setRescheduleError("");
     try {
-      await api(`/appointments/${encodeURIComponent(rescheduleApt.id)}/status`, {
+      await api(`/operations/appointments/${encodeURIComponent(rescheduleApt.id)}`, {
         method: "PUT",
         body: {
           status: "scheduled",
@@ -197,7 +178,7 @@ export function DoctorHomeOverview() {
         },
       });
       toast.success(
-        `Appointment rescheduled to ${formatDateOnly(scheduledAt)} at ${formatTime12h(scheduledAt)}`,
+        `Appointment rescheduled to ${formatDateOnly(scheduledAt.slice(0, 10))} at ${formatTime12h(scheduledAt.slice(11))}`,
       );
       setRescheduleApt(null);
       todayRemote.reload();
@@ -213,68 +194,68 @@ export function DoctorHomeOverview() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
-          {greetingText}
-        </h1>
-        <p className="mt-1 text-sm font-medium text-foreground/75">
+        <h2 className="text-2xl font-bold text-foreground tracking-tight">
+          {greetingPrefix()}, Dr. {firstName}
+        </h2>
+        <p className="text-sm text-muted-foreground mt-0.5">
           {formatLongGreetingDate()} &bull; Daily Clinical Overview
         </p>
       </div>
 
       {/* Top Row: 2 Stacked KPI Cards on Left + Clinic Distribution on Right */}
-      <div className="grid grid-cols-1 items-stretch gap-5 lg:grid-cols-12">
-        <div className="flex flex-col gap-5 lg:col-span-5">
-          <div className="surface flex flex-1 items-center justify-between gap-4 p-5 sm:p-6">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+        <div className="lg:col-span-5 flex flex-col gap-5">
+          <div className="flex-1 bg-card p-6 rounded-2xl border border-border shadow-xs flex items-center justify-between gap-4">
             <div className="min-w-0">
-              <p className="text-xs font-bold uppercase tracking-wider text-foreground/75">
+              <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
                 Today&apos;s Appointments
               </p>
-              <p className="tabular-nums mt-2 text-3xl font-bold leading-none text-foreground">
+              <p className="text-3xl font-bold text-foreground mt-2 leading-none tabular-nums">
                 {todaysAppointments.length}
               </p>
-              <p className="mt-2 text-xs font-medium text-foreground/75 sm:text-sm">
+              <p className="mt-2 text-sm font-medium text-muted-foreground">
                 Scheduled for {formatDateOnly(todayKey)}
               </p>
             </div>
-            <div className="grid size-11 shrink-0 place-items-center rounded-xl bg-primary-soft text-primary">
-              <CalendarCheck className="size-5" aria-hidden="true" />
+            <div className="w-11 h-11 rounded-xl bg-primary-soft text-primary flex items-center justify-center shrink-0">
+              <CalendarCheck className="w-5 h-5" />
             </div>
           </div>
 
-          <div className="surface flex flex-1 items-center justify-between gap-4 p-5 sm:p-6">
+          <div className="flex-1 bg-card p-6 rounded-2xl border border-border shadow-xs flex items-center justify-between gap-4">
             <div className="min-w-0">
-              <p className="text-xs font-bold uppercase tracking-wider text-foreground/75">
+              <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
                 Total Appointments
               </p>
-              <p className="tabular-nums mt-2 text-3xl font-bold leading-none text-foreground">
-                {upcomingAndTodayAppointments.length}
+              <p className="text-3xl font-bold text-foreground mt-2 leading-none tabular-nums">
+                {todayAndUpcomingAppointments.length}
               </p>
-              <p className="mt-2 text-xs font-medium text-foreground/75 sm:text-sm">
-                Today &amp; upcoming appointments
+              <p className="mt-2 text-sm font-medium text-muted-foreground">
+                Today and upcoming appointments
               </p>
             </div>
-            <div className="grid size-11 shrink-0 place-items-center rounded-xl bg-indigo-50 text-indigo-600">
-              <Layers className="size-5" aria-hidden="true" />
+            <div className="w-11 h-11 rounded-xl bg-primary-soft text-primary flex items-center justify-center shrink-0">
+              <Layers className="w-5 h-5" />
             </div>
           </div>
         </div>
 
-        <div className="surface flex flex-col justify-between p-5 sm:p-6 lg:col-span-7">
-          <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="lg:col-span-7 bg-card rounded-2xl border border-border shadow-xs p-6 flex flex-col justify-between">
+          <div className="flex items-center justify-between gap-3">
             <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <h2 className="text-lg font-bold text-foreground">Clinic Distribution</h2>
-                <span className="rounded-full bg-muted px-2.5 py-0.5 text-xs font-semibold text-foreground/75">
+              <div className="flex items-center gap-2">
+                <h3 className="font-bold text-foreground text-lg">Clinic Distribution</h3>
+                <span className="text-xs font-medium text-muted-foreground bg-muted px-2 py-0.5 rounded-full">
                   Share of workload
                 </span>
               </div>
-              <p className="mt-0.5 text-xs font-medium text-foreground/75 sm:text-sm">
+              <p className="text-sm font-medium text-muted-foreground mt-1">
                 Appointment allocation across your associated clinics
               </p>
             </div>
             <Link
               to="/admin/clinics"
-              className="shrink-0 rounded-lg bg-primary-soft px-3 py-1.5 text-xs font-semibold text-primary transition hover:bg-primary/15"
+              className="text-xs font-semibold text-primary hover:text-primary-hover bg-primary-soft px-3 py-1.5 rounded-lg transition shrink-0"
             >
               Manage Schedules
             </Link>
@@ -282,43 +263,39 @@ export function DoctorHomeOverview() {
 
           <div className="mt-5 space-y-4">
             {activeClinics.length === 0 ? (
-              <p className="text-sm font-medium text-foreground/75">
+              <p className="text-sm font-medium text-muted-foreground">
                 No active clinics configured yet. Add a clinic under Clinics &amp; Schedule.
               </p>
             ) : (
               activeClinics.map((clinic, idx) => {
-                const countToday = todaysAppointments.filter(
-                  (a) => a.clinicId === clinic.id,
-                ).length;
-                const totalClinic = upcomingAndTodayAppointments.filter(
-                  (a) => a.clinicId === clinic.id,
-                ).length;
-                const pct = Math.round((totalClinic / totalUpcomingCount) * 100);
+                const countToday = todaysAppointments.filter((a) => a.clinicId === clinic.id).length;
+                const totalClinic = todayAndUpcomingAppointments.filter((a) => a.clinicId === clinic.id).length;
+                const pct = Math.round((totalClinic / totalAllCount) * 100);
                 const barColor = BAR_COLORS[idx % BAR_COLORS.length] ?? "bg-primary";
 
                 return (
-                  <div key={clinic.id}>
-                    <div className="mb-1.5 flex items-center justify-between gap-3">
+                  <div key={clinic.id} className="group">
+                    <div className="flex items-center justify-between gap-3 mb-1.5">
                       <div className="min-w-0">
-                        <span className="block truncate text-sm font-semibold text-foreground">
+                        <span className="text-sm font-semibold text-foreground block truncate">
                           {clinic.name}
                         </span>
-                        <span className="text-xs font-medium text-foreground/70">
+                        <span className="text-xs font-medium text-muted-foreground">
                           {formatTime12h(clinic.openingTime)} – {formatTime12h(clinic.closingTime)}
                         </span>
                       </div>
-                      <span className="shrink-0 rounded-lg bg-primary-soft px-2.5 py-1 text-xs font-semibold text-primary">
+                      <span className="text-xs font-semibold text-primary bg-primary-soft px-2.5 py-1 rounded-lg shrink-0">
                         {countToday} today
                       </span>
                     </div>
                     <div className="flex items-center gap-3">
-                      <div className="h-4 flex-1 overflow-hidden rounded-md bg-muted p-0.5">
+                      <div className="flex-1 h-4 bg-muted rounded-md overflow-hidden p-0.5">
                         <div
                           className={`h-full ${barColor} rounded-sm transition-all duration-500`}
                           style={{ width: `${Math.max(pct, 6)}%` }}
                         />
                       </div>
-                      <span className="tabular-nums w-10 text-right text-xs font-bold text-foreground">
+                      <span className="text-xs font-bold text-foreground w-10 text-right tabular-nums">
                         {pct}%
                       </span>
                     </div>
@@ -330,30 +307,27 @@ export function DoctorHomeOverview() {
         </div>
       </div>
 
-      {/* Today's Appointments Section */}
-      <section className="surface overflow-hidden">
-        <div className="flex flex-col gap-3 border-b border-border px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+      {/* Today's Appointments Table */}
+      <div className="bg-card rounded-2xl border border-border shadow-xs overflow-hidden">
+        <div className="px-5 py-4 border-b border-border flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div>
-            <h2 className="text-base font-bold text-foreground sm:text-lg">
-              Today&apos;s Appointments
-            </h2>
-            <p className="mt-0.5 text-xs font-medium text-foreground/75 sm:text-sm">
+            <h3 className="font-semibold text-foreground text-base">Today&apos;s Appointments</h3>
+            <p className="text-sm font-medium text-muted-foreground">
               Examine patients directly or reschedule pending visits to an available slot
             </p>
           </div>
-          <div className="flex flex-col items-stretch gap-2.5 sm:flex-row sm:items-center">
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
             <input
               type="search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search disease (e.g., fever)..."
-              className="h-10 rounded-xl border border-input bg-card px-3.5 text-xs text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none sm:text-sm"
+              className="text-xs bg-muted border border-border rounded-xl px-3.5 py-2 text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-ring"
             />
-            <SelectField
-              aria-label="Filter by clinic"
+            <select
               value={clinicFilter}
               onChange={(e) => setClinicFilter(e.target.value)}
-              className="h-10 rounded-xl border border-input bg-card px-3 text-xs font-medium text-foreground sm:w-48 sm:text-sm"
+              className="text-xs font-medium bg-muted border border-border rounded-xl px-3 py-2 text-foreground focus:outline-none focus:border-ring"
             >
               <option value="all">All Clinics ({todaysAppointments.length})</option>
               {activeClinics.map((c) => {
@@ -364,130 +338,59 @@ export function DoctorHomeOverview() {
                   </option>
                 );
               })}
-            </SelectField>
+            </select>
           </div>
         </div>
 
-        {/* Mobile Card View (< md) */}
-        <div className="divide-y divide-border md:hidden">
-          {filteredAppointments.length === 0 ? (
-            <p className="px-5 py-8 text-center text-sm font-medium text-muted-foreground">
-              No appointments scheduled for today.
-            </p>
-          ) : (
-            filteredAppointments.map((apt) => (
-              <div key={apt.id} className="space-y-3 p-5">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="font-semibold text-foreground">{apt.patientName}</p>
-                    <p className="text-xs font-medium text-foreground/75">
-                      {formatTime12h(apt.scheduledAt)} &bull; {apt.clinicName}
-                    </p>
-                    {apt.reason && (
-                      <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">
-                        {apt.reason}
-                      </p>
-                    )}
-                  </div>
-                  <span
-                    className={`inline-flex shrink-0 items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${statusPillClass(apt.status)}`}
-                  >
-                    {formatStatusLabel(apt.status)}
-                  </span>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  {!["completed", "cancelled", "no_show"].includes(apt.status) && (
-                    <Btn
-                      type="button"
-                      variant="secondary"
-                      onClick={() => {
-                        setRescheduleError("");
-                        setRescheduleApt(apt);
-                      }}
-                      className="flex-1 text-xs"
-                    >
-                      Reschedule
-                    </Btn>
-                  )}
-                  <Btn
-                    type="button"
-                    onClick={() =>
-                      void navigate({
-                        to: "/admin/patients",
-                        search: { patientId: apt.patientId, appointmentId: apt.id } as never,
-                      })
-                    }
-                    className="flex-1 text-xs"
-                  >
-                    Examine &amp; Prescribe
-                  </Btn>
-                </div>
-              </div>
-            ))
-          )}
-        </div>
-
-        {/* Desktop / Tablet Table View (md+) */}
-        <div className="hidden overflow-x-auto md:block">
-          <table className="w-full border-collapse text-left">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="border-b border-border bg-muted/40 text-xs font-semibold uppercase tracking-wider text-foreground/75">
-                <th className="px-5 py-3">Time</th>
-                <th className="px-5 py-3">Patient</th>
-                <th className="px-5 py-3">Clinic</th>
-                <th className="px-5 py-3">Status</th>
-                <th className="px-5 py-3 text-right">Actions</th>
+              <tr className="bg-muted/70 border-b border-border text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
+                <th className="py-3 px-5">Time</th>
+                <th className="py-3 px-5">Patient</th>
+                <th className="py-3 px-5">Clinic</th>
+                <th className="py-3 px-5">Status</th>
+                <th className="py-3 px-5 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border text-sm">
               {filteredAppointments.length === 0 ? (
                 <tr>
-                  <td
-                    colSpan={5}
-                    className="px-5 py-8 text-center text-sm font-medium text-muted-foreground"
-                  >
+                  <td colSpan={5} className="py-8 text-center text-xs text-muted-foreground">
                     No appointments scheduled for today.
                   </td>
                 </tr>
               ) : (
                 filteredAppointments.map((apt) => (
-                  <tr key={apt.id} className="transition hover:bg-muted/30">
-                    <td className="tabular-nums whitespace-nowrap px-5 py-3.5 font-semibold text-foreground">
+                  <tr key={apt.id} className="hover:bg-muted/80 transition">
+                    <td className="py-3.5 px-5 font-semibold text-foreground whitespace-nowrap tabular-nums">
                       {formatTime12h(apt.scheduledAt)}
                     </td>
-                    <td className="px-5 py-3.5">
+                    <td className="py-3.5 px-5">
                       <p className="font-semibold text-foreground">{apt.patientName}</p>
                       {apt.reason && (
-                        <p className="line-clamp-1 max-w-xs text-xs font-medium text-foreground/70">
-                          {apt.reason}
-                        </p>
+                        <p className="text-xs text-muted-foreground line-clamp-1 max-w-xs">{apt.reason}</p>
                       )}
                     </td>
-                    <td className="px-5 py-3.5 text-xs font-medium text-foreground/80">
-                      {apt.clinicName}
-                    </td>
-                    <td className="px-5 py-3.5">
+                    <td className="py-3.5 px-5 text-xs text-muted-foreground">{apt.clinicName}</td>
+                    <td className="py-3.5 px-5">
                       <span
-                        className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${statusPillClass(apt.status)}`}
+                        className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border ${statusPillClass(apt.status)}`}
                       >
                         {formatStatusLabel(apt.status)}
                       </span>
                     </td>
-                    <td className="whitespace-nowrap px-5 py-3.5 text-right space-x-2">
+                    <td className="py-3.5 px-5 text-right whitespace-nowrap space-x-1.5">
                       {!["completed", "cancelled", "no_show"].includes(apt.status) && (
-                        <Btn
+                        <button
                           type="button"
-                          variant="secondary"
-                          onClick={() => {
-                            setRescheduleError("");
-                            setRescheduleApt(apt);
-                          }}
-                          className="h-9 px-3 text-xs font-semibold"
+                          onClick={() => openReschedule(apt)}
+                          className="px-3.5 py-1.5 text-xs font-semibold text-white bg-primary hover:bg-primary-hover rounded-lg transition shadow-xs"
                         >
                           Reschedule
-                        </Btn>
+                        </button>
                       )}
-                      <Btn
+                      <button
                         type="button"
                         onClick={() =>
                           void navigate({
@@ -495,10 +398,10 @@ export function DoctorHomeOverview() {
                             search: { patientId: apt.patientId, appointmentId: apt.id } as never,
                           })
                         }
-                        className="h-9 px-3 text-xs font-semibold"
+                        className="px-3.5 py-1.5 text-xs font-semibold text-white bg-primary hover:bg-primary-hover rounded-lg transition shadow-xs"
                       >
                         Examine &amp; Prescribe
-                      </Btn>
+                      </button>
                     </td>
                   </tr>
                 ))
@@ -506,58 +409,58 @@ export function DoctorHomeOverview() {
             </tbody>
           </table>
         </div>
-      </section>
+      </div>
 
-      {/* Reschedule Appointment Modal using Patient Panel's AppointmentSlotPicker */}
       <Dialog
-        open={rescheduleApt !== null}
+        open={!!rescheduleApt}
         onOpenChange={(open) => {
-          if (!open && !rescheduleBusy) setRescheduleApt(null);
+          if (!open) {
+            setRescheduleApt(null);
+            setRescheduleError("");
+          }
         }}
       >
-        <DialogContent className="max-h-[90dvh] rounded-2xl">
+        <DialogContent className="max-w-md">
+          <DialogTitle>Reschedule Appointment</DialogTitle>
+          <DialogDescription>
+            {rescheduleApt && (
+              <>
+                {rescheduleApt.patientName} · Current appointment: {" "}
+                {formatDateOnly(rescheduleApt.scheduledAt)} at {formatTime12h(rescheduleApt.scheduledAt)}
+              </>
+            )}
+          </DialogDescription>
           {rescheduleApt && (
-            <>
-              <div className="border-b border-border pb-3 pr-8">
-                <DialogTitle className="text-lg font-bold sm:text-xl">
-                  Reschedule Appointment
-                </DialogTitle>
-                <DialogDescription className="mt-0.5 text-xs font-medium text-foreground/75 sm:text-sm">
-                  {rescheduleApt.patientName} &bull; {rescheduleApt.clinicName} &bull; Current:{" "}
-                  {formatDateOnly(rescheduleApt.scheduledAt)} at{" "}
-                  {formatTime12h(rescheduleApt.scheduledAt)}
-                </DialogDescription>
+            <form onSubmit={handleConfirmReschedule} className="space-y-4">
+              <AppointmentSlotPicker
+                key={rescheduleApt.id}
+                clinicId={rescheduleApt.clinicId}
+                exclude={rescheduleApt.id}
+                defaultValue={rescheduleApt.scheduledAt}
+                variant="portal"
+              />
+              {rescheduleError && (
+                <p role="alert" className="text-sm font-medium text-destructive">
+                  {rescheduleError}
+                </p>
+              )}
+              <div className="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:justify-end">
+                <button
+                  type="button"
+                  onClick={() => setRescheduleApt(null)}
+                  className="inline-flex h-10 items-center justify-center rounded-lg border border-border bg-card px-4 text-sm font-medium text-foreground transition hover:bg-muted"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={rescheduleBusy}
+                  className="inline-flex h-10 items-center justify-center rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground shadow-soft transition hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {rescheduleBusy ? "Saving…" : "Confirm Reschedule"}
+                </button>
               </div>
-
-              <form onSubmit={handleConfirmReschedule} className="space-y-4">
-                <AppointmentSlotPicker
-                  clinicId={rescheduleApt.clinicId}
-                  exclude={rescheduleApt.id}
-                  defaultValue={rescheduleApt.scheduledAt}
-                  variant="portal"
-                />
-
-                {rescheduleError && (
-                  <p role="alert" className="text-sm text-destructive">
-                    {rescheduleError}
-                  </p>
-                )}
-
-                <div className="flex flex-wrap justify-end gap-2 pt-2">
-                  <Btn
-                    type="button"
-                    variant="secondary"
-                    disabled={rescheduleBusy}
-                    onClick={() => setRescheduleApt(null)}
-                  >
-                    Cancel
-                  </Btn>
-                  <Btn type="submit" disabled={rescheduleBusy}>
-                    {rescheduleBusy ? "Saving…" : "Confirm Reschedule"}
-                  </Btn>
-                </div>
-              </form>
-            </>
+            </form>
           )}
         </DialogContent>
       </Dialog>
