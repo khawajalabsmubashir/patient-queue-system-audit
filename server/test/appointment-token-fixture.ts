@@ -33,7 +33,9 @@ export async function bookedToken(
           String(9 + Math.floor(n / 60)).padStart(2, "0") + ":" + String(n % 60).padStart(2, "0"),
         stamp = new Date().toISOString();
       await db
-        .prepare("INSERT INTO appointments VALUES (?,?,?,?,?,?,?,?,?)")
+        .prepare(
+          "INSERT INTO appointments (id,clinic_id,patient_id,scheduled_at,status,reason,created_by,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)",
+        )
         .run(
           id,
           clinicId,

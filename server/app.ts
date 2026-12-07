@@ -18,6 +18,7 @@ import { configuredAuth, type AuthOptions } from "./services/identity.ts";
 import { extendedAuthRoutes } from "./routes/auth-extensions.ts";
 import { authRoutes } from "./routes/auth.ts";
 import { clinicalRoutes } from "./routes/clinical.ts";
+import { panelRoutes } from "./routes/panel.ts";
 import { queueRoutes } from "./routes/queue.ts";
 import type { ErrorRequestHandler } from "express";
 export function createLocalApp(options: {
@@ -92,6 +93,7 @@ export function createLocalApp(options: {
   app.use("/api", finalRoutes(db, notify));
   app.use("/api", operationsRoutes(db, notify, options.storage));
   app.use("/api", clinicalRoutes(db, notify));
+  app.use("/api", panelRoutes(db, notify));
   app.use("/api", queueRoutes(db, notify));
   app.use("/api", (_req, _res, next) =>
     next(new ApiError(404, "NOT_FOUND", "This API endpoint does not exist.")),

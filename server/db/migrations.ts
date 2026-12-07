@@ -1,7 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 export function migrate(db: DatabaseSync) {
   const version = Number(db.prepare("PRAGMA user_version").get()?.["user_version"] ?? 0);
-  if (version > 11) throw new Error("This database was created by a newer QueueCare version.");
+  if (version > 13) throw new Error("This database was created by a newer QueueCare version.");
   if (version >= 1) {
     if (version === 1) migrateAuthentication(db);
     if (version < 3) migrateClinics(db);
@@ -13,6 +13,8 @@ export function migrate(db: DatabaseSync) {
     if (version < 9) migrateSimplification(db);
     if (version < 10) migrateAppointmentTokens(db);
     if (version < 11) migrateAttentionLeave(db);
+    if (version < 12) migrateExpenses(db);
+    if (version < 13) migrateRescheduled(db);
     return;
   }
   db.exec(`BEGIN IMMEDIATE;
@@ -59,6 +61,8 @@ export function migrate(db: DatabaseSync) {
   migrateSimplification(db);
   migrateAppointmentTokens(db);
   migrateAttentionLeave(db);
+  migrateExpenses(db);
+  migrateRescheduled(db);
 }
 
 function migrateAuthentication(db: DatabaseSync) {
@@ -274,4 +278,20 @@ CREATE TABLE appointment_attention_tags (appointment_id TEXT NOT NULL REFERENCES
 CREATE TABLE doctor_leave (id TEXT PRIMARY KEY, doctor_user_id TEXT NOT NULL REFERENCES users(id), start_date TEXT NOT NULL, end_date TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '' CHECK(length(reason)<=300), created_by TEXT NOT NULL REFERENCES users(id), created_at TEXT NOT NULL, CHECK(start_date<=end_date), UNIQUE(doctor_user_id,start_date,end_date));
 CREATE INDEX doctor_leave_dates ON doctor_leave(doctor_user_id,start_date,end_date);
 PRAGMA user_version=11; COMMIT;`);
+}
+
+function migrateExpenses(db: DatabaseSync) {
+  db.exec(`BEGIN IMMEDIATE;
+CREATE TABLE clinic_expenses (
+  clinic_id TEXT NOT NULL REFERENCES clinics(id), month TEXT NOT NULL CHECK(length(month)=7),
+  amount INTEGER NOT NULL CHECK(amount>=0), updated_at TEXT NOT NULL, PRIMARY KEY(clinic_id,month)
+);
+CREATE INDEX clinic_expenses_month ON clinic_expenses(month,clinic_id);
+PRAGMA user_version=12; COMMIT;`);
+}
+
+function migrateRescheduled(db: DatabaseSync) {
+  db.exec(`BEGIN IMMEDIATE;
+ALTER TABLE appointments ADD COLUMN rescheduled INTEGER NOT NULL DEFAULT 0 CHECK(rescheduled IN (0,1));
+PRAGMA user_version=13; COMMIT;`);
 }
