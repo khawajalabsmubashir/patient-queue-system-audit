@@ -112,7 +112,7 @@ export function SelectField({
         <PopoverContent
           align="start"
           container={dialogContainer}
-          {...(dialogContainer ? { collisionBoundary: dialogContainer } : {})}
+          {...(dialogContainer && !dialogContainer.classList.contains('overflow-visible') ? { collisionBoundary: dialogContainer } : {})}
           collisionPadding={10}
           className="thin-scrollbar max-h-64 w-auto min-w-[max(var(--radix-popover-trigger-width),10rem)] max-w-[calc(100vw-2rem)] overflow-y-auto rounded-lg border border-border bg-card p-1 shadow-md"
           onCloseAutoFocus={(e) => e.preventDefault()}
@@ -338,7 +338,7 @@ export function TemporalInput({
         <PopoverContent
           align="start"
           container={dialogContainer}
-          {...(dialogContainer ? { collisionBoundary: dialogContainer } : {})}
+          {...(dialogContainer && !dialogContainer.classList.contains('overflow-visible') ? { collisionBoundary: dialogContainer } : {})}
           collisionPadding={10}
           sticky="always"
           className="w-auto max-w-[calc(100vw-3rem)] max-h-[calc(80dvh-2rem)] overflow-y-auto rounded-lg bg-card p-0 shadow-lg"

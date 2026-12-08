@@ -345,15 +345,15 @@ export function DoctorHomeOverview() {
               </p>
             ) : (
               (() => {
-                const totalAllCount = todayAndUpcomingAppointments.length || 1;
+                const totalTodayCount = todaysAppointments.length || 1;
                 return activeClinics.map((clinic, idx) => {
                   const countToday = todaysAppointments.filter(
                     (a) => a.clinicId === clinic.id,
                   ).length;
-                  const totalClinic = todayAndUpcomingAppointments.filter(
-                    (a) => a.clinicId === clinic.id,
-                  ).length;
-                  const barWidth = Math.max(Math.round((totalClinic / totalAllCount) * 100), 6);
+                  const barWidth =
+                    countToday === 0
+                      ? 0
+                      : Math.max(Math.round((countToday / totalTodayCount) * 100), 4);
                   const barColor = BAR_COLORS[idx % BAR_COLORS.length] ?? "bg-primary";
                   const days = clinicDays[clinic.id] ?? [];
                   const scheduleText = `${formatTime12h(clinic.openingTime)} – ${formatTime12h(clinic.closingTime)}${
@@ -508,7 +508,7 @@ export function DoctorHomeOverview() {
           }
         }}
       >
-        <DialogContent className="max-h-[92dvh] w-[calc(100%-2rem)] max-w-md rounded-2xl transition-all duration-200 has-[[data-state=open]]:max-w-lg has-[[data-state=open]]:pb-80">
+        <DialogContent className="w-[calc(100%-2rem)] max-w-md overflow-visible rounded-2xl">
           <DialogTitle>Reschedule Appointment</DialogTitle>
           <DialogDescription>
             {rescheduleApt && (
