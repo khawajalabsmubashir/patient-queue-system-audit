@@ -221,19 +221,19 @@ export function DoctorHomeOverview() {
     return <ClinicalLoading error={todayRemote.error} retry={todayRemote.reload} />;
   }
 
-  // Prevent "Dr. clinic" flash on reload
-  const brandingLoaded =
-    !primaryClinicId || brandingRemote.data !== null || Boolean(brandingRemote.error);
+  // Prevent "Dr. clinic" ("Clinic Staff") flash on reload
+  const clinicsLoaded = clinicsRemote.data !== null || Boolean(clinicsRemote.error);
+  const brandingReady =
+    clinicsLoaded &&
+    (!primaryClinicId || brandingRemote.data !== null || Boolean(brandingRemote.error));
   const doctorFullName = brandingRemote.data?.doctor?.full_name?.trim() ?? "";
   const profileName = profile?.fullName?.trim() ?? "";
-  const isGenericAdmin = /^(clinic(\s+administrator)?|administrator|admin|doctor)$/i.test(
-    profileName,
-  );
+  const isGenericAdmin = /^(clinic(\s+\w+)?|administrator|admin|doctor)$/i.test(profileName);
   const resolvedName = doctorFullName || (!isGenericAdmin ? profileName : "");
   const cleanFirstName = resolvedName.replace(/^Dr\.?\s*/i, "").split(/\s+/)[0] ?? "";
-  const greetingText = !brandingLoaded
+  const greetingText = !brandingReady
     ? greetingPrefix()
-    : cleanFirstName
+    : cleanFirstName && !/^clinic$/i.test(cleanFirstName)
       ? `${greetingPrefix()}, Dr. ${cleanFirstName}`
       : `${greetingPrefix()}, Doctor`;
 
@@ -508,7 +508,7 @@ export function DoctorHomeOverview() {
           }
         }}
       >
-        <DialogContent className="max-h-[92dvh] min-h-[560px] w-[calc(100%-2rem)] max-w-xl rounded-2xl">
+        <DialogContent className="max-h-[92dvh] w-[calc(100%-2rem)] max-w-md rounded-2xl transition-all duration-200 has-[[data-state=open]]:max-w-lg has-[[data-state=open]]:pb-80">
           <DialogTitle>Reschedule Appointment</DialogTitle>
           <DialogDescription>
             {rescheduleApt && (
