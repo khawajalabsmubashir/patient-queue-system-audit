@@ -1,11 +1,9 @@
 import { useEffect, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { MapPin, Plus, SlidersHorizontal } from "lucide-react";
+import { MapPin, Plus, SlidersHorizontal, X } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/api/client";
 import { ClinicalLoading, invalidateClinicalCache, useClinicalData } from "@/components/clinical";
-import { SelectField } from "@/components/form-controls";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { formatTime12h } from "@/domain/date-format";
 import { useAuth } from "@/providers/auth-provider";
 import { friendlyError } from "@/services/errors";
@@ -15,21 +13,6 @@ export const Route = createFileRoute("/admin/clinics")({ component: ClinicsAndSc
 
 const DAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
 const DISPLAY_DAY_ORDER = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const;
-
-const TIME_OPTIONS = Array.from({ length: 96 }, (_, idx) => {
-  const mins = idx * 15;
-  const h24 = String(Math.floor(mins / 60)).padStart(2, "0");
-  const m = String(mins % 60).padStart(2, "0");
-  const value = `${h24}:${m}`;
-  return { value, label: formatTime12h(value) };
-});
-
-function withCustomTime(value: string) {
-  if (!value || TIME_OPTIONS.some((o) => o.value === value)) return TIME_OPTIONS;
-  return [...TIME_OPTIONS, { value, label: formatTime12h(value) }].sort((a, b) =>
-    a.value.localeCompare(b.value),
-  );
-}
 
 type AvailabilityWindow = { weekday: number; startTime: string; endTime: string };
 type ClinicScheduleInfo = {
@@ -308,22 +291,22 @@ function ClinicsAndSchedule() {
       )}
 
       {/* Add / Edit Clinic & Schedule Modal */}
-      <Dialog
-        open={modalOpen}
-        onOpenChange={(open) => {
-          if (!open && !busy) setModalOpen(false);
-        }}
-      >
-        <DialogContent className="w-[calc(100%-2rem)] max-w-lg overflow-visible rounded-2xl">
-          <div className="border-b border-border pb-3 pr-8">
-            <DialogTitle className="text-lg font-bold text-foreground">
-              {editingClinic ? "Edit Clinic Schedule" : "Add New Clinic"}
-            </DialogTitle>
-            <DialogDescription className="mt-0.5 text-xs font-medium text-muted-foreground">
-              Configure clinic location, fee, working days, and 12-hour timings.
-            </DialogDescription>
-          </div>
-          <form onSubmit={handleSave} className="space-y-4">
+      {modalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
+          <div className="bg-white rounded-2xl max-w-lg w-full shadow-xl border border-slate-200 overflow-hidden">
+            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
+              <h3 className="font-bold text-slate-900 text-lg">
+                {editingClinic ? "Edit Clinic Schedule" : "Add New Clinic"}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setModalOpen(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <form onSubmit={handleSave} className="p-6 space-y-4 max-h-[82vh] overflow-y-auto">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
@@ -390,56 +373,45 @@ function ClinicsAndSchedule() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
                     Start Time
                   </label>
-                  <SelectField
-                    aria-label="Start Time"
+                  <input
+                    type="time"
+                    required
                     value={startTime}
                     onChange={(e) => setStartTime(e.target.value)}
-                    className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm"
-                  >
-                    {withCustomTime(startTime).map((opt) => (
-                      <option key={opt.value} value={opt.value}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </SelectField>
+                    className="h-10 w-full px-3.5 bg-slate-50/70 border border-slate-200 rounded-xl text-sm font-medium text-slate-800 shadow-2xs transition hover:border-slate-300 focus:bg-white focus:outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-500/15"
+                  />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
                     End Time
                   </label>
-                  <SelectField
-                    aria-label="End Time"
+                  <input
+                    type="time"
+                    required
                     value={endTime}
                     onChange={(e) => setEndTime(e.target.value)}
-                    className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm"
-                  >
-                    {withCustomTime(endTime).map((opt) => (
-                      <option key={opt.value} value={opt.value}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </SelectField>
+                    className="h-10 w-full px-3.5 bg-slate-50/70 border border-slate-200 rounded-xl text-sm font-medium text-slate-800 shadow-2xs transition hover:border-slate-300 focus:bg-white focus:outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-500/15"
+                  />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
                     Slot (Mins)
                   </label>
-                  <SelectField
-                    aria-label="Slot Duration"
+                  <select
                     value={slotDuration}
                     onChange={(e) => setSlotDuration(e.target.value)}
-                    className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm"
+                    className="h-10 w-full px-3.5 bg-slate-50/70 border border-slate-200 rounded-xl text-sm font-medium text-slate-800 shadow-2xs transition hover:border-slate-300 focus:bg-white focus:outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-500/15"
                   >
                     <option value="15">15 mins</option>
                     <option value="20">20 mins</option>
                     <option value="30">30 mins</option>
                     <option value="45">45 mins</option>
-                  </SelectField>
+                  </select>
                 </div>
               </div>
 
@@ -461,9 +433,10 @@ function ClinicsAndSchedule() {
                   {busy ? "Saving…" : "Save Clinic"}
                 </button>
               </div>
-          </form>
-        </DialogContent>
-      </Dialog>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
