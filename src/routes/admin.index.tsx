@@ -20,6 +20,7 @@ import type { PatientSearchRow, TodayState } from "@/types/workflow";
 
 export const Route = createFileRoute("/admin/")({ component: DoctorHomeOverview });
 
+const BAR_COLORS = ["bg-primary", "bg-sky-500", "bg-amber-600", "bg-violet-500"];
 const DAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
 const DISPLAY_DAY_ORDER = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const;
 
@@ -210,8 +211,7 @@ export function DoctorHomeOverview() {
         if (clinicFilter !== "all" && apt.clinicId !== clinicFilter) return false;
         if (!terms.length) return true;
         if (matchedPatientIds?.has(apt.patientId)) return true;
-        const haystack =
-          `${apt.patientName} ${apt.clinicName} ${apt.reason} ${apt.status}`.toLowerCase();
+        const haystack = `${apt.patientName} ${apt.reason} ${apt.status}`.toLowerCase();
         return terms.some((t) => haystack.includes(t));
       })
       .sort((a, b) => a.scheduledAt.localeCompare(b.scheduledAt));
@@ -338,40 +338,53 @@ export function DoctorHomeOverview() {
             </Link>
           </div>
 
-          <div className="mt-5 space-y-3">
+          <div className="mt-5 space-y-4">
             {activeClinics.length === 0 ? (
               <p className="text-sm font-medium text-muted-foreground">
                 No active clinics configured yet. Add a clinic under Clinics &amp; Schedule.
               </p>
             ) : (
-              activeClinics.map((clinic) => {
-                const countToday = todaysAppointments.filter(
-                  (a) => a.clinicId === clinic.id,
-                ).length;
-                const days = clinicDays[clinic.id] ?? [];
-                const scheduleText = `${formatTime12h(clinic.openingTime)} – ${formatTime12h(clinic.closingTime)}${
-                  days.length ? ` • ${days.join(", ")}` : ""
-                }`;
+              (() => {
+                const totalAllCount = todayAndUpcomingAppointments.length || 1;
+                return activeClinics.map((clinic, idx) => {
+                  const countToday = todaysAppointments.filter(
+                    (a) => a.clinicId === clinic.id,
+                  ).length;
+                  const totalClinic = todayAndUpcomingAppointments.filter(
+                    (a) => a.clinicId === clinic.id,
+                  ).length;
+                  const barWidth = Math.max(Math.round((totalClinic / totalAllCount) * 100), 6);
+                  const barColor = BAR_COLORS[idx % BAR_COLORS.length] ?? "bg-primary";
+                  const days = clinicDays[clinic.id] ?? [];
+                  const scheduleText = `${formatTime12h(clinic.openingTime)} – ${formatTime12h(clinic.closingTime)}${
+                    days.length ? ` • ${days.join(", ")}` : ""
+                  }`;
 
-                return (
-                  <div
-                    key={clinic.id}
-                    className="flex items-center justify-between gap-3 rounded-xl border border-border/70 bg-muted/30 px-4 py-3"
-                  >
-                    <div className="min-w-0">
-                      <span className="text-sm font-semibold text-foreground block truncate">
-                        {clinic.name}
-                      </span>
-                      <span className="text-xs font-medium text-muted-foreground block mt-0.5">
-                        {scheduleText}
-                      </span>
+                  return (
+                    <div key={clinic.id} className="group">
+                      <div className="flex items-center justify-between gap-3 mb-1.5">
+                        <div className="min-w-0">
+                          <span className="text-sm font-semibold text-foreground block truncate">
+                            {clinic.name}
+                          </span>
+                          <span className="text-xs font-medium text-muted-foreground block mt-0.5">
+                            {scheduleText}
+                          </span>
+                        </div>
+                        <span className="text-xs font-semibold text-primary bg-primary-soft px-2.5 py-1 rounded-lg shrink-0">
+                          {countToday} today
+                        </span>
+                      </div>
+                      <div className="h-3.5 bg-muted rounded-md overflow-hidden p-0.5">
+                        <div
+                          className={`h-full ${barColor} rounded-sm transition-all duration-500`}
+                          style={{ width: `${barWidth}%` }}
+                        />
+                      </div>
                     </div>
-                    <span className="text-xs font-semibold text-primary bg-primary-soft px-2.5 py-1 rounded-lg shrink-0">
-                      {countToday} today
-                    </span>
-                  </div>
-                );
-              })
+                  );
+                });
+              })()
             )}
           </div>
         </div>
@@ -495,7 +508,7 @@ export function DoctorHomeOverview() {
           }
         }}
       >
-        <DialogContent className="max-h-[90dvh] w-[calc(100%-2rem)] max-w-md rounded-2xl">
+        <DialogContent className="max-h-[92dvh] min-h-[560px] w-[calc(100%-2rem)] max-w-xl rounded-2xl">
           <DialogTitle>Reschedule Appointment</DialogTitle>
           <DialogDescription>
             {rescheduleApt && (
