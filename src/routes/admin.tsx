@@ -8,6 +8,7 @@ import {
   LogOut,
   Menu,
   ShieldCheck,
+  Stethoscope,
 } from "lucide-react";
 import { ProtectedRoute } from "@/components/protected-route";
 import { useClinicalData, prefetchClinicalData } from "@/components/clinical";
@@ -15,8 +16,6 @@ import { useAuth } from "@/providers/auth-provider";
 import { useClinicContext } from "@/providers/clinic-provider";
 import { logout } from "@/services/auth";
 import { runAction } from "@/services/queue";
-import { Logo } from "@/components/qc";
-import { NotificationCenter } from "@/components/notification-center";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -58,6 +57,24 @@ type BrandingResponse = {
     specialty?: string;
   };
 };
+
+function MedFlowBrand() {
+  return (
+    <div className="flex min-w-0 items-center gap-2.5">
+      <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary text-primary-foreground shadow-xs">
+        <Stethoscope className="size-5" aria-hidden="true" />
+      </div>
+      <div className="min-w-0">
+        <span className="block min-w-0 truncate text-base font-bold leading-tight tracking-tight text-foreground">
+          MedFlow
+        </span>
+        <span className="hidden text-xs font-medium text-muted-foreground sm:block">
+          Clinical Workspace
+        </span>
+      </div>
+    </div>
+  );
+}
 
 function initialsFor(name: string): string {
   const parts = name
@@ -104,7 +121,7 @@ function DoctorNav({
 
   return (
     <nav
-      aria-label="Doctor workspace"
+      aria-label="Clinical Workspace"
       className={horizontal ? "hidden xl:flex items-center gap-1" : "flex flex-col gap-1 p-3"}
     >
       {navItems.map((item) => (
@@ -161,14 +178,12 @@ function DoctorShell() {
         <div className="mx-auto w-full max-w-7xl px-3 sm:px-6 xl:px-8">
           <div className="flex min-h-16 items-center justify-between gap-2 sm:min-h-[72px] sm:gap-4">
             <Link to="/admin" className="min-w-0 shrink">
-              <Logo subtitle="Doctor workspace" />
+              <MedFlowBrand />
             </Link>
 
             <DoctorNav clinicId={primaryClinicId} />
 
             <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-              <NotificationCenter />
-
               <DropdownMenu modal={false}>
                 <DropdownMenuTrigger asChild>
                   <button
@@ -224,9 +239,11 @@ function DoctorShell() {
       <Sheet open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
         <SheetContent side="left" className="w-[min(20rem,calc(100vw-2rem))] bg-card p-0">
           <SheetHeader className="border-b border-border px-5 py-4 text-left">
-            <SheetTitle className="font-semibold text-foreground">Doctor workspace</SheetTitle>
+            <SheetTitle className="font-semibold text-foreground">
+              <MedFlowBrand />
+            </SheetTitle>
             <SheetDescription className="sr-only">
-              Navigate the doctor workspace.
+              Navigate the clinical workspace.
             </SheetDescription>
           </SheetHeader>
           <DoctorNav
@@ -250,7 +267,7 @@ function DoctorShell() {
       <AlertDialog open={confirmLogout} onOpenChange={setConfirmLogout}>
         <AlertDialogContent className="w-[calc(100%-2rem)] max-w-md rounded-2xl">
           <AlertDialogHeader>
-            <AlertDialogTitle>Sign out of Doctor Panel?</AlertDialogTitle>
+            <AlertDialogTitle>Sign out of MedFlow?</AlertDialogTitle>
             <AlertDialogDescription>
               Any unsaved changes in an open form will be lost. You will need to sign in again to
               access the clinical workspace.
@@ -259,7 +276,6 @@ function DoctorShell() {
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction
-              className="bg-destructive text-destructive-foreground hover:opacity-90"
               onClick={() => {
                 setConfirmLogout(false);
                 void runAction(logout, "Signed out.");

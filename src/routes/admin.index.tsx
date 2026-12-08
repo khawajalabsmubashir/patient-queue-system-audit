@@ -3,19 +3,25 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { CalendarCheck, Layers } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/api/client";
-import { useClinicalData, ClinicalLoading } from "@/components/clinical";
+import { AppointmentSlotPicker } from "@/components/appointment-slot-picker";
+import { ClinicalLoading, useClinicalData } from "@/components/clinical";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import {
+  clinicTodayKey,
+  formatDateOnly,
+  formatLongGreetingDate,
+  formatTime12h,
+} from "@/domain/date-format";
 import { useAuth } from "@/providers/auth-provider";
 import { useClinicContext } from "@/providers/clinic-provider";
-import { clinicTodayKey, formatDateOnly, formatLongGreetingDate, formatTime12h } from "@/domain/date-format";
 import { friendlyError } from "@/services/errors";
 import type { Appointment, ManagedClinic } from "@/types/local";
-import type { TodayState } from "@/types/workflow";
-import { AppointmentSlotPicker } from "@/components/appointment-slot-picker";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import type { PatientSearchRow, TodayState } from "@/types/workflow";
 
 export const Route = createFileRoute("/admin/")({ component: DoctorHomeOverview });
 
-const BAR_COLORS = ["bg-primary", "bg-sky-500", "bg-amber-600", "bg-violet-500"];
+const DAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
+const DISPLAY_DAY_ORDER = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const;
 
 const DISEASE_SYNONYMS: Record<string, string[]> = {
   fever: ["febrile", "pyrexia", "temperature", "chills"],
@@ -73,10 +79,10 @@ function statusPillClass(status: string): string {
 }
 
 function formatStatusLabel(status: string): string {
-  return status
-    .replaceAll("_", " ")
-    .replace(/^\w/, (ch) => ch.toUpperCase());
+  return status.replaceAll("_", " ").replace(/^\w/, (ch) => ch.toUpperCase());
 }
+
+type ScheduleWindow = { weekday: number; startTime: string; endTime: string };
 
 export function DoctorHomeOverview() {
   const navigate = useNavigate();
@@ -94,6 +100,8 @@ export function DoctorHomeOverview() {
 
   const [clinicFilter, setClinicFilter] = useState("all");
   const [searchQuery, setSearchQuery] = useState("");
+  const [clinicDays, setClinicDays] = useState<Record<string, string[]>>({});
+  const [matchedPatientIds, setMatchedPatientIds] = useState<Set<string> | null>(null);
 
   // Reschedule modal state
   const [rescheduleApt, setRescheduleApt] = useState<Appointment | null>(null);
@@ -121,6 +129,64 @@ export function DoctorHomeOverview() {
   const activeClinics = clinics.filter((c) => c.active !== false);
   const allAppointments = allApptsRemote.data ?? [];
 
+  // Load working days for each clinic to display in Clinic Distribution
+  useEffect(() => {
+    if (!activeClinics.length) return;
+    let cancelled = false;
+    void Promise.all(
+      activeClinics.map(async (c) => {
+        try {
+          const res = await api<{ windows: ScheduleWindow[] }>(
+            `/admin/doctor-availability?clinicId=${encodeURIComponent(c.id)}`,
+          );
+          const days = Array.from(
+            new Set((res.windows ?? []).map((w) => DAY_LABELS[w.weekday] ?? "Mon")),
+          ).sort(
+            (a, b) =>
+              DISPLAY_DAY_ORDER.indexOf(a as (typeof DISPLAY_DAY_ORDER)[number]) -
+              DISPLAY_DAY_ORDER.indexOf(b as (typeof DISPLAY_DAY_ORDER)[number]),
+          );
+          return [c.id, days] as const;
+        } catch {
+          return [c.id, [] as string[]] as const;
+        }
+      }),
+    ).then((entries) => {
+      if (cancelled) return;
+      const map: Record<string, string[]> = {};
+      for (const [id, days] of entries) map[id] = days;
+      setClinicDays(map);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [clinicsRemote.data, todayRemote.data]);
+
+  // Also query clinical search when user types a disease/keyword
+  useEffect(() => {
+    const trimmed = searchQuery.trim();
+    if (!trimmed) {
+      setMatchedPatientIds(null);
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void api<PatientSearchRow[]>(
+        `/admin/patients/search?q=${encodeURIComponent(trimmed)}&clinicId=all&conditionId=&clinical=${encodeURIComponent(trimmed)}`,
+      )
+        .then((rows) => {
+          if (!cancelled) setMatchedPatientIds(new Set(rows.map((r) => r.id)));
+        })
+        .catch(() => {
+          if (!cancelled) setMatchedPatientIds(null);
+        });
+    }, 200);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [searchQuery]);
+
   const todaysAppointments = useMemo(() => {
     const fromToday = todayRemote.data?.appointments ?? [];
     if (fromToday.length > 0) return fromToday;
@@ -128,7 +194,12 @@ export function DoctorHomeOverview() {
   }, [todayRemote.data?.appointments, allAppointments, todayKey]);
 
   const todayAndUpcomingAppointments = useMemo(
-    () => allAppointments.filter((appointment) => appointment.scheduledAt.slice(0, 10) >= todayKey),
+    () =>
+      allAppointments.filter(
+        (appointment) =>
+          appointment.scheduledAt.slice(0, 10) >= todayKey &&
+          !["cancelled", "no_show"].includes(appointment.status),
+      ),
     [allAppointments, todayKey],
   );
 
@@ -138,20 +209,33 @@ export function DoctorHomeOverview() {
       .filter((apt) => {
         if (clinicFilter !== "all" && apt.clinicId !== clinicFilter) return false;
         if (!terms.length) return true;
-        const haystack = `${apt.patientName} ${apt.clinicName} ${apt.reason} ${apt.status}`.toLowerCase();
+        if (matchedPatientIds?.has(apt.patientId)) return true;
+        const haystack =
+          `${apt.patientName} ${apt.clinicName} ${apt.reason} ${apt.status}`.toLowerCase();
         return terms.some((t) => haystack.includes(t));
       })
       .sort((a, b) => a.scheduledAt.localeCompare(b.scheduledAt));
-  }, [todaysAppointments, clinicFilter, searchQuery]);
+  }, [todaysAppointments, clinicFilter, searchQuery, matchedPatientIds]);
 
   if (!todayRemote.data && todayRemote.error) {
     return <ClinicalLoading error={todayRemote.error} retry={todayRemote.reload} />;
   }
 
-  const rawDoctorName =
-    brandingRemote.data?.doctor?.full_name?.trim() || profile?.fullName || "Doctor";
-  const firstName = rawDoctorName.replace(/^Dr\.?\s*/i, "").split(/\s+/)[0] || "Doctor";
-  const totalAllCount = todayAndUpcomingAppointments.length || 1;
+  // Prevent "Dr. clinic" flash on reload
+  const brandingLoaded =
+    !primaryClinicId || brandingRemote.data !== null || Boolean(brandingRemote.error);
+  const doctorFullName = brandingRemote.data?.doctor?.full_name?.trim() ?? "";
+  const profileName = profile?.fullName?.trim() ?? "";
+  const isGenericAdmin = /^(clinic(\s+administrator)?|administrator|admin|doctor)$/i.test(
+    profileName,
+  );
+  const resolvedName = doctorFullName || (!isGenericAdmin ? profileName : "");
+  const cleanFirstName = resolvedName.replace(/^Dr\.?\s*/i, "").split(/\s+/)[0] ?? "";
+  const greetingText = !brandingLoaded
+    ? greetingPrefix()
+    : cleanFirstName
+      ? `${greetingPrefix()}, Dr. ${cleanFirstName}`
+      : `${greetingPrefix()}, Doctor`;
 
   const openReschedule = (apt: Appointment) => {
     setRescheduleApt(apt);
@@ -194,10 +278,8 @@ export function DoctorHomeOverview() {
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-2xl font-bold text-foreground tracking-tight">
-          {greetingPrefix()}, Dr. {firstName}
-        </h2>
-        <p className="text-sm text-muted-foreground mt-0.5">
+        <h2 className="text-2xl font-bold text-foreground tracking-tight">{greetingText}</h2>
+        <p className="text-sm font-medium text-muted-foreground mt-0.5">
           {formatLongGreetingDate()} &bull; Daily Clinical Overview
         </p>
       </div>
@@ -243,14 +325,9 @@ export function DoctorHomeOverview() {
         <div className="lg:col-span-7 bg-card rounded-2xl border border-border shadow-xs p-6 flex flex-col justify-between">
           <div className="flex items-center justify-between gap-3">
             <div>
-              <div className="flex items-center gap-2">
-                <h3 className="font-bold text-foreground text-lg">Clinic Distribution</h3>
-                <span className="text-xs font-medium text-muted-foreground bg-muted px-2 py-0.5 rounded-full">
-                  Share of workload
-                </span>
-              </div>
+              <h3 className="font-bold text-foreground text-lg">Clinic Distribution</h3>
               <p className="text-sm font-medium text-muted-foreground mt-1">
-                Appointment allocation across your associated clinics
+                Today&apos;s appointments and working schedule across your clinics
               </p>
             </div>
             <Link
@@ -261,44 +338,37 @@ export function DoctorHomeOverview() {
             </Link>
           </div>
 
-          <div className="mt-5 space-y-4">
+          <div className="mt-5 space-y-3">
             {activeClinics.length === 0 ? (
               <p className="text-sm font-medium text-muted-foreground">
                 No active clinics configured yet. Add a clinic under Clinics &amp; Schedule.
               </p>
             ) : (
-              activeClinics.map((clinic, idx) => {
-                const countToday = todaysAppointments.filter((a) => a.clinicId === clinic.id).length;
-                const totalClinic = todayAndUpcomingAppointments.filter((a) => a.clinicId === clinic.id).length;
-                const pct = Math.round((totalClinic / totalAllCount) * 100);
-                const barColor = BAR_COLORS[idx % BAR_COLORS.length] ?? "bg-primary";
+              activeClinics.map((clinic) => {
+                const countToday = todaysAppointments.filter(
+                  (a) => a.clinicId === clinic.id,
+                ).length;
+                const days = clinicDays[clinic.id] ?? [];
+                const scheduleText = `${formatTime12h(clinic.openingTime)} – ${formatTime12h(clinic.closingTime)}${
+                  days.length ? ` • ${days.join(", ")}` : ""
+                }`;
 
                 return (
-                  <div key={clinic.id} className="group">
-                    <div className="flex items-center justify-between gap-3 mb-1.5">
-                      <div className="min-w-0">
-                        <span className="text-sm font-semibold text-foreground block truncate">
-                          {clinic.name}
-                        </span>
-                        <span className="text-xs font-medium text-muted-foreground">
-                          {formatTime12h(clinic.openingTime)} – {formatTime12h(clinic.closingTime)}
-                        </span>
-                      </div>
-                      <span className="text-xs font-semibold text-primary bg-primary-soft px-2.5 py-1 rounded-lg shrink-0">
-                        {countToday} today
+                  <div
+                    key={clinic.id}
+                    className="flex items-center justify-between gap-3 rounded-xl border border-border/70 bg-muted/30 px-4 py-3"
+                  >
+                    <div className="min-w-0">
+                      <span className="text-sm font-semibold text-foreground block truncate">
+                        {clinic.name}
+                      </span>
+                      <span className="text-xs font-medium text-muted-foreground block mt-0.5">
+                        {scheduleText}
                       </span>
                     </div>
-                    <div className="flex items-center gap-3">
-                      <div className="flex-1 h-4 bg-muted rounded-md overflow-hidden p-0.5">
-                        <div
-                          className={`h-full ${barColor} rounded-sm transition-all duration-500`}
-                          style={{ width: `${Math.max(pct, 6)}%` }}
-                        />
-                      </div>
-                      <span className="text-xs font-bold text-foreground w-10 text-right tabular-nums">
-                        {pct}%
-                      </span>
-                    </div>
+                    <span className="text-xs font-semibold text-primary bg-primary-soft px-2.5 py-1 rounded-lg shrink-0">
+                      {countToday} today
+                    </span>
                   </div>
                 );
               })
@@ -369,10 +439,14 @@ export function DoctorHomeOverview() {
                     <td className="py-3.5 px-5">
                       <p className="font-semibold text-foreground">{apt.patientName}</p>
                       {apt.reason && (
-                        <p className="text-xs text-muted-foreground line-clamp-1 max-w-xs">{apt.reason}</p>
+                        <p className="text-xs text-muted-foreground line-clamp-1 max-w-xs">
+                          {apt.reason}
+                        </p>
                       )}
                     </td>
-                    <td className="py-3.5 px-5 text-xs text-muted-foreground">{apt.clinicName}</td>
+                    <td className="py-3.5 px-5 text-sm font-medium text-foreground">
+                      {apt.clinicName}
+                    </td>
                     <td className="py-3.5 px-5">
                       <span
                         className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border ${statusPillClass(apt.status)}`}
@@ -411,6 +485,7 @@ export function DoctorHomeOverview() {
         </div>
       </div>
 
+      {/* Reschedule Modal with vertically stacked Date and Time pickers */}
       <Dialog
         open={!!rescheduleApt}
         onOpenChange={(open) => {
@@ -420,13 +495,14 @@ export function DoctorHomeOverview() {
           }
         }}
       >
-        <DialogContent className="max-w-md">
+        <DialogContent className="max-h-[90dvh] w-[calc(100%-2rem)] max-w-md rounded-2xl">
           <DialogTitle>Reschedule Appointment</DialogTitle>
           <DialogDescription>
             {rescheduleApt && (
               <>
-                {rescheduleApt.patientName} · Current appointment: {" "}
-                {formatDateOnly(rescheduleApt.scheduledAt)} at {formatTime12h(rescheduleApt.scheduledAt)}
+                {rescheduleApt.patientName} &middot; Current appointment:{" "}
+                {formatDateOnly(rescheduleApt.scheduledAt)} at{" "}
+                {formatTime12h(rescheduleApt.scheduledAt)}
               </>
             )}
           </DialogDescription>
@@ -437,7 +513,7 @@ export function DoctorHomeOverview() {
                 clinicId={rescheduleApt.clinicId}
                 exclude={rescheduleApt.id}
                 defaultValue={rescheduleApt.scheduledAt}
-                variant="portal"
+                variant="default"
               />
               {rescheduleError && (
                 <p role="alert" className="text-sm font-medium text-destructive">
@@ -448,16 +524,17 @@ export function DoctorHomeOverview() {
                 <button
                   type="button"
                   onClick={() => setRescheduleApt(null)}
-                  className="inline-flex h-10 items-center justify-center rounded-lg border border-border bg-card px-4 text-sm font-medium text-foreground transition hover:bg-muted"
+                  disabled={rescheduleBusy}
+                  className="rounded-xl border border-border bg-card px-4 py-2 text-xs font-semibold text-foreground hover:bg-muted transition"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={rescheduleBusy}
-                  className="inline-flex h-10 items-center justify-center rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground shadow-soft transition hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50"
+                  className="rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-white hover:bg-primary-hover transition disabled:opacity-50"
                 >
-                  {rescheduleBusy ? "Saving…" : "Confirm Reschedule"}
+                  {rescheduleBusy ? "Rescheduling…" : "Confirm Reschedule"}
                 </button>
               </div>
             </form>

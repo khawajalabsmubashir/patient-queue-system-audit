@@ -1,10 +1,11 @@
-import { useEffect, useState } from "react";
-import { createFileRoute } from "@tanstack/react-router";
+import { useEffect, useState, type FormEvent } from "react";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { ArrowLeft } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/api/client";
 import { ClinicalLoading, invalidateClinicalCache, useClinicalData } from "@/components/clinical";
-import { AccountSecurityPanel } from "@/components/final-operations";
 import { Btn, Field, PageHeader } from "@/components/qc";
+import { validatePassword } from "@/domain/input-validation";
 import { useAuth } from "@/providers/auth-provider";
 import { useClinicContext } from "@/providers/clinic-provider";
 import { friendlyError } from "@/services/errors";
@@ -59,6 +60,13 @@ function DoctorProfileAccount() {
   const [email, setEmail] = useState("");
   const [savingProfile, setSavingProfile] = useState(false);
 
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [savingPassword, setSavingPassword] = useState(false);
+  const [passwordError, setPasswordError] = useState("");
+  const [passwordSuccess, setPasswordSuccess] = useState("");
+
   useEffect(() => {
     const doc = branding.data?.doctor;
     setFullName(doc?.full_name || profile?.fullName || "");
@@ -67,7 +75,7 @@ function DoctorProfileAccount() {
     setEmail(doc?.email || profile?.email || "");
   }, [branding.data, profile]);
 
-  const handleSaveProfile = async (e: React.FormEvent<HTMLFormElement>) => {
+  const handleSaveProfile = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!primaryClinicId) {
       toast.error("Create at least one clinic before saving profile details.");
@@ -108,6 +116,45 @@ function DoctorProfileAccount() {
     }
   };
 
+  const handleChangePassword = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    setPasswordError("");
+    setPasswordSuccess("");
+
+    if (!currentPassword) {
+      setPasswordError("Current password is required.");
+      return;
+    }
+    const pwCheck = validatePassword(newPassword, 12);
+    if (!pwCheck.ok) {
+      setPasswordError(pwCheck.error);
+      return;
+    }
+    if (newPassword === currentPassword) {
+      setPasswordError("New password must be different from your current password.");
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setPasswordError("New password and confirmation do not match.");
+      return;
+    }
+
+    setSavingPassword(true);
+    try {
+      await api("/account/password", {
+        method: "PUT",
+        body: { currentPassword, newPassword },
+      });
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+      setPasswordSuccess("Password updated successfully.");
+    } catch (err) {
+      setPasswordError(friendlyError(err));
+    } finally {
+      setSavingPassword(false);
+    }
+  };
 
   if (primaryClinicId && !branding.data && branding.error) {
     return <ClinicalLoading error={branding.error} retry={branding.reload} />;
@@ -120,6 +167,14 @@ function DoctorProfileAccount() {
       <PageHeader
         title="Profile & account"
         sub="Manage your doctor profile and account security settings."
+        right={
+          <Link to="/admin">
+            <Btn variant="secondary" className="w-full sm:w-auto">
+              <ArrowLeft className="size-4" aria-hidden="true" />
+              <span>Back to Home</span>
+            </Btn>
+          </Link>
+        }
       />
 
       <section className="surface space-y-6 p-5 sm:p-7">
@@ -176,7 +231,64 @@ function DoctorProfileAccount() {
         </form>
       </section>
 
-      <AccountSecurityPanel embedded />
+      <section className="surface space-y-6 p-5 sm:p-7">
+        <div className="border-b border-border pb-4">
+          <h2 className="text-lg font-semibold text-foreground">Account Security</h2>
+          <p className="mt-0.5 text-sm text-muted-foreground">
+            Update your password to keep your account protected (minimum 12 characters).
+          </p>
+        </div>
+
+        <form onSubmit={handleChangePassword} className="space-y-5">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-x-6 sm:gap-y-5">
+            <Field
+              label="Current Password"
+              type="password"
+              required
+              placeholder="Enter current password"
+              value={currentPassword}
+              onChange={(e) => setCurrentPassword(e.target.value)}
+            />
+            <Field
+              label="New Password"
+              type="password"
+              minLength={12}
+              required
+              placeholder="Enter new password"
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+            />
+            <div className="sm:col-span-2">
+              <Field
+                label="Confirm New Password"
+                type="password"
+                minLength={12}
+                required
+                placeholder="Re-enter new password"
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+              />
+            </div>
+          </div>
+
+          {passwordError && (
+            <p role="alert" className="text-sm font-medium text-destructive">
+              {passwordError}
+            </p>
+          )}
+          {passwordSuccess && (
+            <p role="status" className="text-sm font-medium text-primary">
+              {passwordSuccess}
+            </p>
+          )}
+
+          <div className="flex justify-end border-t border-border pt-4">
+            <Btn type="submit" disabled={savingPassword}>
+              {savingPassword ? "Updating…" : "Update Password"}
+            </Btn>
+          </div>
+        </form>
+      </section>
     </div>
   );
 }
