@@ -125,7 +125,8 @@ export async function saveDoctorSchedule(
 export async function availableSlots(db: Database, clinicId: string, day: string, exclude = "") {
   availabilityDate.parse(day);
   const { clinic, doctorId, slotMinutes } = await configuration(db, clinicId);
-  const [onLeave, booked] = await Promise.all([
+  const weekday = new Date(day + "T12:00:00Z").getUTCDay();
+  const [onLeave, booked, configuredWindows] = await Promise.all([
     one(
       db,
       "SELECT id FROM doctor_leave WHERE doctor_user_id=? AND start_date<=? AND end_date>=? LIMIT 1",
@@ -141,10 +142,23 @@ export async function availableSlots(db: Database, clinicId: string, day: string
       exclude,
       day,
     ),
+    many<{ weekday: number; start_time: string; end_time: string }>(
+      db,
+      "SELECT weekday,start_time,end_time FROM doctor_availability WHERE doctor_user_id=? AND clinic_id=? ORDER BY weekday,start_time",
+      doctorId,
+      clinicId,
+    ),
   ]);
-  if (onLeave) return { slots: [], slotMinutes, timezone: "Asia/Karachi", doctorId };
-  // Slots follow the clinic's configured opening and closing times directly so both admins and patients can book.
-  const windows = [{ start_time: clinic.opening_time, end_time: clinic.closing_time }];
+  const workingDays = Array.from(new Set(configuredWindows.map((w) => Number(w.weekday))));
+  if (onLeave) return { slots: [], slotMinutes, timezone: "Asia/Karachi", doctorId, workingDays };
+  const dayWindows = configuredWindows.filter((w) => Number(w.weekday) === weekday);
+  if (configuredWindows.length > 0 && dayWindows.length === 0) {
+    return { slots: [], slotMinutes, timezone: "Asia/Karachi", doctorId, workingDays };
+  }
+  const windows =
+    configuredWindows.length > 0
+      ? dayWindows
+      : [{ start_time: clinic.opening_time, end_time: clinic.closing_time }];
   const slots: { value: string; label: string }[] = [];
   for (const w of windows) {
     for (
@@ -170,7 +184,7 @@ export async function availableSlots(db: Database, clinicId: string, day: string
       slots.push({ value, label: timeLabel(hhmm(start)) });
     }
   }
-  return { slots, slotMinutes, timezone: "Asia/Karachi", doctorId };
+  return { slots, slotMinutes, timezone: "Asia/Karachi", doctorId, workingDays };
 }
 export async function validateAvailableSlot(
   db: Database,

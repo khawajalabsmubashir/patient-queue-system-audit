@@ -22,6 +22,7 @@ export function AppointmentSlotPicker({
   const [day, setDay] = useState(defaultValue.slice(0, 10) || clinicToday());
   const [value, setValue] = useState("");
   const [slots, setSlots] = useState<{ value: string; label: string }[] | null>(null);
+  const [workingDays, setWorkingDays] = useState<number[]>([]);
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
 
@@ -31,13 +32,14 @@ export function AppointmentSlotPicker({
     setValue("");
     setError("");
     if (!clinicId || clinicId === "all" || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return;
-    void api<{ slots: { value: string; label: string }[] }>(
+    void api<{ slots: { value: string; label: string }[]; workingDays?: number[] }>(
       `/appointments/available-slots?clinicId=${encodeURIComponent(clinicId)}&date=${encodeURIComponent(day)}${exclude ? "&exclude=" + encodeURIComponent(exclude) : ""}`,
       { signal: controller.signal },
     )
       .then((data) => {
         if (controller.signal.aborted) return;
         setSlots(data.slots);
+        setWorkingDays(data.workingDays ?? []);
         if (data.slots.some((s) => s.value === defaultValue)) setValue(defaultValue);
       })
       .catch((e) => {
@@ -90,7 +92,14 @@ export function AppointmentSlotPicker({
       )}
       {!error && slots?.length === 0 && (
         <p role="status" className="text-xs text-muted-foreground">
-          No appointments are available on this date.
+          {workingDays.length > 0 &&
+          /^\d{4}-\d{2}-\d{2}$/.test(day) &&
+          !workingDays.includes(new Date(day + "T12:00:00Z").getUTCDay())
+            ? `Clinic is closed on this day. Open on: ${workingDays
+                .map((d) => ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][d])
+                .filter(Boolean)
+                .join(", ")}.`
+            : "No appointments are available on this date."}
         </p>
       )}
       {error && (
