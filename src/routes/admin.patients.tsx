@@ -209,6 +209,10 @@ function PatientConsultationView() {
   const handleSubmitPrescription = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activePatientId) return;
+    if (!activeAppointment && !activeLegacyVisit) {
+      toast.error("Cannot submit a prescription without a booked appointment.");
+      return;
+    }
     if (activeAppointment?.status === "cancelled") {
       toast.error("Cannot submit a prescription for a cancelled appointment.");
       return;
@@ -430,7 +434,9 @@ function PatientConsultationView() {
   const profileAge = activeEntry?.isAccountOwner
     ? ageOnDate(patientProfile?.dateOfBirth ?? null)
     : null;
-  const patientAge = appointmentAge !== null ? appointmentAge : profileAge;
+  const patientAge =
+    appointmentAge !== null ? appointmentAge : profileAge !== null && profileAge > 0 ? profileAge : null;
+  const hasBookableRecord = Boolean(activeAppointment || activeLegacyVisit);
   const documents = docsRemote.data ?? [];
   const attachments = contextRemote.data?.attachments ?? [];
   const isAppointmentCompleted =
@@ -622,7 +628,16 @@ function PatientConsultationView() {
               {/* Write Prescription Form */}
               <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-6">
                 <h4 className="font-bold text-slate-900 text-base mb-4">Write Prescription</h4>
-                {isAppointmentCancelled ? (
+                {!hasBookableRecord ? (
+                  <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/80">
+                    <p className="text-sm font-semibold text-slate-800">
+                      No Appointment Booked
+                    </p>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      This patient has not booked an appointment yet. A prescription can only be submitted for a scheduled appointment.
+                    </p>
+                  </div>
+                ) : isAppointmentCancelled ? (
                   <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/80">
                     <p className="text-sm font-semibold text-slate-800">
                       Appointment Cancelled

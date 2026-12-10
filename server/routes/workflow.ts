@@ -399,8 +399,7 @@ export function workflowRoutes(db: Database, notify: Notify) {
 
     for (const u of users) {
       const ownerUnlinked = unlinkedEncountersByPatient.get(u.id) ?? [];
-      const ownerKey = `${u.id}::${u.full_name.trim().replace(/\s+/g, " ").toLowerCase()}`;
-      if (!buckets.has(ownerKey) || ownerUnlinked.length > 0) {
+      if (ownerUnlinked.length > 0) {
         const b = ensureBucket(u, u.full_name, true);
         for (const enc of ownerUnlinked) {
           const meds = medsByEncounter.get(enc.id) ?? [];

@@ -165,7 +165,7 @@ export function PatientDashboardView() {
     if (!booking || !patient.data) return;
     setFullName((prev) => prev || patient.data!.fullName || "");
     const calc = ageOnDate(patient.data.dateOfBirth ?? null, today);
-    if (calc !== null) setAgeValue((a) => a || String(calc));
+    if (calc !== null && calc > 0) setAgeValue((a) => a || String(calc));
   }, [booking, patient.data, today]);
 
   // Load full context when Appointment Details Modal opens
@@ -221,7 +221,7 @@ export function PatientDashboardView() {
     const p = patient.data;
     const calcAge = ageOnDate(p?.dateOfBirth ?? null, today);
     setFullName(p?.fullName ?? profile?.fullName ?? "");
-    setAgeValue(calcAge !== null ? String(calcAge) : "");
+    setAgeValue(calcAge !== null && calcAge > 0 ? String(calcAge) : "");
     setClinicId(effectiveClinicId);
     setNotes("");
     setFiles([]);
