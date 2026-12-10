@@ -1,7 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 export function migrate(db: DatabaseSync) {
   const version = Number(db.prepare("PRAGMA user_version").get()?.["user_version"] ?? 0);
-  if (version > 12) throw new Error("This database was created by a newer QueueCare version.");
+  if (version > 13) throw new Error("This database was created by a newer QueueCare version.");
   if (version >= 1) {
     if (version === 1) migrateAuthentication(db);
     if (version < 3) migrateClinics(db);
@@ -14,6 +14,7 @@ export function migrate(db: DatabaseSync) {
     if (version < 10) migrateAppointmentTokens(db);
     if (version < 11) migrateAttentionLeave(db);
     if (version < 12) migrateAppointmentPatientName(db);
+    if (version < 13) migrateAppointmentPatientAge(db);
     return;
   }
   db.exec(`BEGIN IMMEDIATE;
@@ -61,6 +62,7 @@ export function migrate(db: DatabaseSync) {
   migrateAppointmentTokens(db);
   migrateAttentionLeave(db);
   migrateAppointmentPatientName(db);
+  migrateAppointmentPatientAge(db);
 }
 
 function migrateAuthentication(db: DatabaseSync) {
@@ -282,4 +284,10 @@ function migrateAppointmentPatientName(db: DatabaseSync) {
   db.exec(`BEGIN IMMEDIATE;
 ALTER TABLE appointment_context ADD COLUMN patient_name TEXT NOT NULL DEFAULT '';
 PRAGMA user_version=12; COMMIT;`);
+}
+
+function migrateAppointmentPatientAge(db: DatabaseSync) {
+  db.exec(`BEGIN IMMEDIATE;
+ALTER TABLE appointment_context ADD COLUMN patient_age INTEGER;
+PRAGMA user_version=13; COMMIT;`);
 }

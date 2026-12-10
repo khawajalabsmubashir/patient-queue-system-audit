@@ -42,8 +42,10 @@ function pickDefaultAppointment(
     const exact = appointments.find((a) => a.id === preferredAppointmentId);
     if (exact) return exact;
   }
-  const active = appointments.find((a) => !["cancelled", "no_show", "completed"].includes(a.status));
-  if (active) return active;
+  const scheduled = appointments.find((a) => a.status === "scheduled");
+  if (scheduled) return scheduled;
+  const completed = appointments.find((a) => a.status === "completed");
+  if (completed) return completed;
   return appointments[0] ?? null;
 }
 
@@ -207,6 +209,10 @@ function PatientConsultationView() {
   const handleSubmitPrescription = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activePatientId) return;
+    if (activeAppointment?.status === "cancelled") {
+      toast.error("Cannot submit a prescription for a cancelled appointment.");
+      return;
+    }
     if (activeAppointment?.status === "completed" || selectedCompletedVisit) {
       toast.info("This consultation is already completed.");
       return;
@@ -419,13 +425,17 @@ function PatientConsultationView() {
   };
 
   const patientProfile = recordRemote.data?.profile;
-  const patientAge = activeEntry?.isAccountOwner
+  const appointmentAge =
+    contextRemote.data?.patientAge ?? activeAppointment?.patientAge ?? null;
+  const profileAge = activeEntry?.isAccountOwner
     ? ageOnDate(patientProfile?.dateOfBirth ?? null)
     : null;
+  const patientAge = appointmentAge !== null ? appointmentAge : profileAge;
   const documents = docsRemote.data ?? [];
   const attachments = contextRemote.data?.attachments ?? [];
   const isAppointmentCompleted =
     activeAppointment?.status === "completed" || Boolean(selectedCompletedVisit);
+  const isAppointmentCancelled = activeAppointment?.status === "cancelled";
 
   return (
     <div className="space-y-6">
@@ -612,7 +622,16 @@ function PatientConsultationView() {
               {/* Write Prescription Form */}
               <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-6">
                 <h4 className="font-bold text-slate-900 text-base mb-4">Write Prescription</h4>
-                {isAppointmentCompleted ? (
+                {isAppointmentCancelled ? (
+                  <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/80">
+                    <p className="text-sm font-semibold text-slate-800">
+                      Appointment Cancelled
+                    </p>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      This appointment was cancelled, so a prescription cannot be submitted for it.
+                    </p>
+                  </div>
+                ) : isAppointmentCompleted ? (
                   <div className="p-4 rounded-xl bg-emerald-50/70 border border-emerald-200/80 flex flex-wrap items-center justify-between gap-3">
                     <div>
                       <p className="text-sm font-semibold text-emerald-900">

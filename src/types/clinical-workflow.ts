@@ -16,6 +16,7 @@ export interface AppointmentContext {
   department?: string;
   patientId: string;
   patientName?: string;
+  patientAge?: number | null;
   dateOfBirth?: string | null;
   scheduledAt: string;
   status: string;

@@ -49,8 +49,9 @@ export type ConsultationAppointmentSummary = {
   clinicName: string;
   patientId: string;
   patientName: string;
+  patientAge: number | null;
   scheduledAt: string;
-  status: "scheduled" | "confirmed" | "checked_in" | "completed" | "cancelled" | "no_show";
+  status: "scheduled" | "completed" | "cancelled";
   reason: string;
   patientNotes: string;
   visitId: string | null;

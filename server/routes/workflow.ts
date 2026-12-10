@@ -202,13 +202,14 @@ export function workflowRoutes(db: Database, notify: Notify) {
         clinic_name: string;
         patient_id: string;
         booked_name: string;
+        patient_age: number | null;
         scheduled_at: string;
         status: string;
         reason: string;
         patient_notes: string;
       }>(
         db,
-        "SELECT a.id,a.clinic_id,c.name clinic_name,a.patient_id,COALESCE(NULLIF(TRIM(ctx.patient_name),''),'') booked_name,a.scheduled_at,CASE WHEN a.status='completed' THEN 'completed' ELSE COALESCE(w.status,a.status) END status,a.reason,COALESCE(ctx.patient_notes,'') patient_notes FROM appointments a JOIN clinics c ON c.id=a.clinic_id LEFT JOIN appointment_workflow w ON w.appointment_id=a.id LEFT JOIN appointment_context ctx ON ctx.appointment_id=a.id ORDER BY a.scheduled_at DESC",
+        "SELECT a.id,a.clinic_id,c.name clinic_name,a.patient_id,COALESCE(NULLIF(TRIM(ctx.patient_name),''),'') booked_name,ctx.patient_age,a.scheduled_at,CASE WHEN a.status='completed' THEN 'completed' WHEN a.status='cancelled' OR w.status='cancelled' THEN 'cancelled' ELSE 'scheduled' END status,a.reason,COALESCE(ctx.patient_notes,'') patient_notes FROM appointments a JOIN clinics c ON c.id=a.clinic_id LEFT JOIN appointment_workflow w ON w.appointment_id=a.id LEFT JOIN appointment_context ctx ON ctx.appointment_id=a.id ORDER BY a.scheduled_at DESC",
       ),
       many<{
         id: string;
@@ -303,6 +304,7 @@ export function workflowRoutes(db: Database, notify: Notify) {
         clinicName: string;
         patientId: string;
         patientName: string;
+        patientAge: number | null;
         scheduledAt: string;
         status: string;
         reason: string;
@@ -365,6 +367,7 @@ export function workflowRoutes(db: Database, notify: Notify) {
         clinicName: a.clinic_name,
         patientId: a.patient_id,
         patientName: displayName,
+        patientAge: a.patient_age == null ? null : Number(a.patient_age),
         scheduledAt: a.scheduled_at,
         status: a.status,
         reason: a.reason,

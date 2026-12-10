@@ -299,6 +299,7 @@ export async function createAppointment(
           return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 16) === s;
         }),
       patientName: z.string().trim().max(120).optional(),
+      patientAge: z.number().int().min(0).max(120).nullable().optional(),
       patientNotes: z.string().trim().max(2000).optional(),
       reason: z.string().trim().max(300),
     })
@@ -337,12 +338,12 @@ export async function createAppointment(
         "INSERT INTO appointments (id,clinic_id,patient_id,scheduled_at,status,reason,created_by,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)",
       )
       .run(id, clinicId, c.patientId, c.scheduledAt, "scheduled", c.reason, adminId, stamp, stamp);
-    if (c.patientNotes || storedPatientName)
+    if (c.patientNotes || storedPatientName || c.patientAge !== undefined)
       await db
         .prepare(
-          "INSERT INTO appointment_context (appointment_id,patient_notes,patient_name,created_at,updated_at) VALUES (?,?,?,?,?)",
+          "INSERT INTO appointment_context (appointment_id,patient_notes,patient_name,patient_age,created_at,updated_at) VALUES (?,?,?,?,?,?)",
         )
-        .run(id, c.patientNotes ?? "", storedPatientName, stamp, stamp);
+        .run(id, c.patientNotes ?? "", storedPatientName, c.patientAge ?? null, stamp, stamp);
     await rememberSlot(db, id, slot);
     await audit(db, adminId, "appointment.booked", "appointment", id, clinicId);
     await notification(

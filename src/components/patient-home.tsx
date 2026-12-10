@@ -1230,6 +1230,7 @@ export function PatientDashboardView() {
                         clinicId: selectedClinicId,
                         scheduledAt,
                         patientName: nameCheck.value,
+                        patientAge: parsedAge,
                         reason: "",
                         patientNotes: notes,
                       },

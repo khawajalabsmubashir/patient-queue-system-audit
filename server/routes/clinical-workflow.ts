@@ -56,7 +56,7 @@ const fail = () => new ApiError(404, "NOT_FOUND", "Appointment or attachment not
 async function access(db: Database, u: UserRow, id: string, files = false) {
   const a = await one<Row>(
     db,
-    "SELECT a.*,CASE WHEN a.status='completed' THEN 'completed' ELSE COALESCE(w.status,a.status) END status,c.name clinic_name,c.department clinic_department,COALESCE(NULLIF(TRIM(n.patient_name),''),u.full_name) patient_name,pp.date_of_birth,COALESCE(n.patient_notes,'') patient_notes FROM appointments a LEFT JOIN appointment_workflow w ON w.appointment_id=a.id JOIN clinics c ON c.id=a.clinic_id JOIN users u ON u.id=a.patient_id LEFT JOIN patient_profiles pp ON pp.user_id=a.patient_id LEFT JOIN appointment_context n ON n.appointment_id=a.id WHERE a.id=?",
+    "SELECT a.*,CASE WHEN a.status='completed' THEN 'completed' ELSE COALESCE(w.status,a.status) END status,c.name clinic_name,c.department clinic_department,COALESCE(NULLIF(TRIM(n.patient_name),''),u.full_name) patient_name,n.patient_age,pp.date_of_birth,COALESCE(n.patient_notes,'') patient_notes FROM appointments a LEFT JOIN appointment_workflow w ON w.appointment_id=a.id JOIN clinics c ON c.id=a.clinic_id JOIN users u ON u.id=a.patient_id LEFT JOIN patient_profiles pp ON pp.user_id=a.patient_id LEFT JOIN appointment_context n ON n.appointment_id=a.id WHERE a.id=?",
     id,
   );
   if (!a) throw fail();
@@ -176,6 +176,7 @@ export function clinicalWorkflowRoutes(db: Database, provided?: DocumentStorage)
         department: String(a["clinic_department"] ?? ""),
         patientId: a["patient_id"],
         patientName: String(a["patient_name"] ?? ""),
+        patientAge: a["patient_age"] == null ? null : Number(a["patient_age"]),
         dateOfBirth: calendarDateValue(a["date_of_birth"]),
         scheduledAt: a["scheduled_at"],
         status: a["status"],

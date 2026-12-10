@@ -54,6 +54,7 @@ export function availabilityRoutes(db: Database, notify: Notify) {
         clinicId: idValue,
         scheduledAt: z.string(),
         patientName: z.string().trim().max(120).optional(),
+        patientAge: z.number().int().min(0).max(120).optional(),
         patientNotes: z.string().trim().max(2000).optional(),
         reason: z.string().trim().max(300).default(""),
       })
@@ -62,6 +63,7 @@ export function availabilityRoutes(db: Database, notify: Notify) {
     const data = await createAppointment(db, c.clinicId, res.locals["user"].id, {
       patientId: res.locals["user"].id,
       patientName: c.patientName,
+      patientAge: c.patientAge,
       scheduledAt: c.scheduledAt,
       reason: c.reason,
       patientNotes: c.patientNotes,

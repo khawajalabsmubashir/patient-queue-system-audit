@@ -428,6 +428,12 @@ export async function startVisit(
       c.appointmentId ?? null,
     );
     if (existing) {
+      if (appointment && str(appointment, "status") === "cancelled")
+        throw new ApiError(
+          409,
+          "APPOINTMENT_CANCELLED",
+          "Cannot start a consultation for a cancelled appointment.",
+        );
       if (
         (c.tokenId && existing["token_id"] && existing["token_id"] !== c.tokenId) ||
         (c.appointmentId &&
@@ -501,6 +507,19 @@ export async function saveVisit(db: Database, id: string, input: unknown, comple
     if (e["status"] === "completed") {
       if (complete) return visitDetail(db, id);
       throw new ApiError(409, "VISIT_COMPLETED", "Completed visits are read-only.");
+    }
+    if (e["appointment_id"]) {
+      const linkedAppt = await one<{ status: string }>(
+        db,
+        "SELECT status FROM appointments WHERE id=?",
+        str(e, "appointment_id"),
+      );
+      if (linkedAppt?.status === "cancelled")
+        throw new ApiError(
+          409,
+          "APPOINTMENT_CANCELLED",
+          "Cannot submit a prescription for a cancelled appointment.",
+        );
     }
     const stamp = new Date().toISOString();
     if (complete && e["token_id"]) {
