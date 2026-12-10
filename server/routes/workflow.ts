@@ -177,6 +177,261 @@ export function workflowRoutes(db: Database, notify: Notify) {
     );
     res.json({ success: true, data });
   });
+  r.get("/admin/consultation-patients", admin, async (req, res) => {
+    const q = z
+      .string()
+      .max(120)
+      .parse(req.query["q"] ?? "")
+      .trim()
+      .toLowerCase();
+    const [users, appts, encounters, rxItems, tags, attachTitles, docTitles] = await Promise.all([
+      many<{
+        id: string;
+        full_name: string;
+        email: string;
+        phone: string;
+        chronic_conditions: string | null;
+        allergies: string | null;
+      }>(
+        db,
+        `SELECT u.id,u.full_name,u.email,u.phone,p.chronic_conditions,p.allergies FROM users u LEFT JOIN patient_profiles p ON p.user_id=u.id WHERE ${patientOnly} ORDER BY u.full_name`,
+      ),
+      many<{
+        id: string;
+        clinic_id: string;
+        clinic_name: string;
+        patient_id: string;
+        booked_name: string;
+        scheduled_at: string;
+        status: string;
+        reason: string;
+        patient_notes: string;
+      }>(
+        db,
+        "SELECT a.id,a.clinic_id,c.name clinic_name,a.patient_id,COALESCE(NULLIF(TRIM(ctx.patient_name),''),'') booked_name,a.scheduled_at,CASE WHEN a.status='completed' THEN 'completed' ELSE COALESCE(w.status,a.status) END status,a.reason,COALESCE(ctx.patient_notes,'') patient_notes FROM appointments a JOIN clinics c ON c.id=a.clinic_id LEFT JOIN appointment_workflow w ON w.appointment_id=a.id LEFT JOIN appointment_context ctx ON ctx.appointment_id=a.id ORDER BY a.scheduled_at DESC",
+      ),
+      many<{
+        id: string;
+        patient_id: string;
+        clinic_id: string;
+        clinic_name: string;
+        appointment_id: string | null;
+        token_id: string | null;
+        visit_at: string;
+        status: string;
+        diagnosis: string;
+        chief_complaint: string;
+        patient_summary: string;
+        treatment_plan: string;
+        reason_for_visit: string;
+        rx_instructions: string | null;
+      }>(
+        db,
+        "SELECT e.id,e.patient_id,e.clinic_id,c.name clinic_name,e.appointment_id,e.token_id,e.visit_at,e.status,e.diagnosis,e.chief_complaint,e.patient_summary,e.treatment_plan,e.reason_for_visit,p.instructions rx_instructions FROM encounters e JOIN clinics c ON c.id=e.clinic_id LEFT JOIN prescriptions p ON p.encounter_id=e.id ORDER BY e.visit_at DESC",
+      ),
+      many<{ encounter_id: string; medicine: string }>(
+        db,
+        "SELECT p.encounter_id,i.medicine FROM prescription_items i JOIN prescriptions p ON p.id=i.prescription_id",
+      ),
+      many<{ patient_id: string; id: string; name: string }>(
+        db,
+        "SELECT pc.patient_id,c.id,c.name FROM patient_conditions pc JOIN conditions c ON c.id=pc.condition_id",
+      ),
+      many<{ appointment_id: string; patient_id: string; title: string; original_filename: string }>(
+        db,
+        "SELECT appointment_id,patient_id,title,original_filename FROM appointment_attachments WHERE status='ready'",
+      ),
+      many<{ patient_id: string; visit_id: string | null; title: string; original_filename: string }>(
+        db,
+        "SELECT patient_id,visit_id,title,original_filename FROM patient_documents WHERE status='ready'",
+      ),
+    ]);
+
+    const medsByEncounter = new Map<string, string[]>();
+    for (const m of rxItems) {
+      const list = medsByEncounter.get(m.encounter_id) ?? [];
+      list.push(m.medicine);
+      medsByEncounter.set(m.encounter_id, list);
+    }
+
+    const encounterByAppointment = new Map<string, (typeof encounters)[number]>();
+    const unlinkedEncountersByPatient = new Map<string, (typeof encounters)[number][]>();
+    for (const e of encounters) {
+      if (e.appointment_id) {
+        encounterByAppointment.set(e.appointment_id, e);
+      } else {
+        const list = unlinkedEncountersByPatient.get(e.patient_id) ?? [];
+        list.push(e);
+        unlinkedEncountersByPatient.set(e.patient_id, list);
+      }
+    }
+
+    const tagsByPatient = new Map<string, { id: string; name: string }[]>();
+    for (const t of tags) {
+      const list = tagsByPatient.get(t.patient_id) ?? [];
+      list.push({ id: t.id, name: t.name });
+      tagsByPatient.set(t.patient_id, list);
+    }
+
+    const attachByAppt = new Map<string, string[]>();
+    for (const a of attachTitles) {
+      const list = attachByAppt.get(a.appointment_id) ?? [];
+      list.push(a.title, a.original_filename);
+      attachByAppt.set(a.appointment_id, list);
+    }
+
+    const docsByPatient = new Map<string, string[]>();
+    for (const d of docTitles) {
+      const list = docsByPatient.get(d.patient_id) ?? [];
+      list.push(d.title, d.original_filename);
+      docsByPatient.set(d.patient_id, list);
+    }
+
+    type Bucket = {
+      key: string;
+      patientId: string;
+      displayName: string;
+      isAccountOwner: boolean;
+      email: string;
+      phone: string;
+      clinicName: string | null;
+      lastActivityAt: string | null;
+      conditions: { id: string; name: string }[];
+      appointments: {
+        id: string;
+        clinicId: string;
+        clinicName: string;
+        patientId: string;
+        patientName: string;
+        scheduledAt: string;
+        status: string;
+        reason: string;
+        patientNotes: string;
+        visitId: string | null;
+        visitStatus: string | null;
+        diagnosis: string;
+      }[];
+      searchTexts: string[];
+    };
+
+    const userMap = new Map(users.map((u) => [u.id, u]));
+    const buckets = new Map<string, Bucket>();
+
+    const ensureBucket = (u: (typeof users)[number], displayName: string, isOwner: boolean) => {
+      const norm = displayName.trim().replace(/\s+/g, " ").toLowerCase();
+      const key = `${u.id}::${norm}`;
+      let b = buckets.get(key);
+      if (!b) {
+        const conds = tagsByPatient.get(u.id) ?? [];
+        b = {
+          key,
+          patientId: u.id,
+          displayName: displayName.trim().replace(/\s+/g, " "),
+          isAccountOwner: isOwner,
+          email: u.email,
+          phone: u.phone,
+          clinicName: null,
+          lastActivityAt: null,
+          conditions: conds,
+          appointments: [],
+          searchTexts: [
+            displayName,
+            u.email,
+            u.phone,
+            u.chronic_conditions ?? "",
+            u.allergies ?? "",
+            ...conds.map((c) => c.name),
+            ...(docsByPatient.get(u.id) ?? []),
+          ],
+        };
+        buckets.set(key, b);
+      }
+      return b;
+    };
+
+    for (const a of appts) {
+      const u = userMap.get(a.patient_id);
+      if (!u) continue;
+      const ownerNorm = u.full_name.trim().replace(/\s+/g, " ").toLowerCase();
+      const rawBooked = a.booked_name.trim().replace(/\s+/g, " ");
+      const isOwner = !rawBooked || rawBooked.toLowerCase() === ownerNorm;
+      const displayName = isOwner ? u.full_name : rawBooked;
+      const b = ensureBucket(u, displayName, isOwner);
+      const enc = encounterByAppointment.get(a.id);
+      const meds = enc ? (medsByEncounter.get(enc.id) ?? []) : [];
+      b.appointments.push({
+        id: a.id,
+        clinicId: a.clinic_id,
+        clinicName: a.clinic_name,
+        patientId: a.patient_id,
+        patientName: displayName,
+        scheduledAt: a.scheduled_at,
+        status: a.status,
+        reason: a.reason,
+        patientNotes: a.patient_notes,
+        visitId: enc?.id ?? null,
+        visitStatus: enc?.status ?? null,
+        diagnosis: enc?.diagnosis ?? "",
+      });
+      if (!b.clinicName) b.clinicName = a.clinic_name;
+      if (!b.lastActivityAt || a.scheduled_at > b.lastActivityAt) b.lastActivityAt = a.scheduled_at;
+      b.searchTexts.push(
+        a.clinic_name,
+        a.reason,
+        a.patient_notes,
+        ...(attachByAppt.get(a.id) ?? []),
+      );
+      if (enc) {
+        b.searchTexts.push(
+          enc.diagnosis,
+          enc.chief_complaint,
+          enc.patient_summary,
+          enc.treatment_plan,
+          enc.reason_for_visit,
+          enc.rx_instructions ?? "",
+          ...meds,
+        );
+      }
+    }
+
+    for (const u of users) {
+      const ownerUnlinked = unlinkedEncountersByPatient.get(u.id) ?? [];
+      const ownerKey = `${u.id}::${u.full_name.trim().replace(/\s+/g, " ").toLowerCase()}`;
+      if (!buckets.has(ownerKey) || ownerUnlinked.length > 0) {
+        const b = ensureBucket(u, u.full_name, true);
+        for (const enc of ownerUnlinked) {
+          const meds = medsByEncounter.get(enc.id) ?? [];
+          if (!b.clinicName) b.clinicName = enc.clinic_name;
+          if (!b.lastActivityAt || enc.visit_at > b.lastActivityAt) b.lastActivityAt = enc.visit_at;
+          b.searchTexts.push(
+            enc.clinic_name,
+            enc.diagnosis,
+            enc.chief_complaint,
+            enc.patient_summary,
+            enc.treatment_plan,
+            enc.reason_for_visit,
+            enc.rx_instructions ?? "",
+            ...meds,
+          );
+        }
+      }
+    }
+
+    const result = Array.from(buckets.values())
+      .filter((b) => !q || b.searchTexts.some((t) => t.toLowerCase().includes(q)))
+      .sort((a, b) => {
+        if (a.lastActivityAt && b.lastActivityAt) {
+          const cmp = b.lastActivityAt.localeCompare(a.lastActivityAt);
+          if (cmp !== 0) return cmp;
+        } else if (a.lastActivityAt) return -1;
+        else if (b.lastActivityAt) return 1;
+        return a.displayName.localeCompare(b.displayName);
+      })
+      .map(({ searchTexts: _s, ...rest }) => rest);
+
+    res.json({ success: true, data: result });
+  });
+
   r.get("/admin/patients/search", admin, async (req, res) => {
     const clinic = scope(req.query["clinicId"]),
       q = z

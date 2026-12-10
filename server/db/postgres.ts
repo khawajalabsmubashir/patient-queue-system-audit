@@ -185,6 +185,11 @@ export async function createPostgresDatabase(
 }
 
 async function bootstrapDatabase(db: Database, log: (message: string) => void) {
+  try {
+    await db.exec("ALTER TABLE appointment_context ADD COLUMN IF NOT EXISTS patient_name TEXT NOT NULL DEFAULT ''");
+  } catch {
+    /* Ignore if schema is read-only or migration already applied. */
+  }
   await db.transaction!(async () => {
     const stamp = new Date().toISOString();
     await db

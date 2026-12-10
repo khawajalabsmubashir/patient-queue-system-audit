@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createFileRoute, Link, useSearch } from "@tanstack/react-router";
-import { ArrowLeft, Download, Printer, X } from "lucide-react";
+import { ArrowLeft, Download, Eye, FileText, Paperclip, Printer, X } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/api/client";
 import { ClinicalLoading, invalidateClinicalCache, useClinicalData } from "@/components/clinical";
@@ -11,9 +11,11 @@ import { useClinicContext } from "@/providers/clinic-provider";
 import { friendlyError } from "@/services/errors";
 import type { ClinicalRecord, ClinicalVisit } from "@/types/clinical";
 import type { AppointmentContext } from "@/types/clinical-workflow";
-import type { Appointment } from "@/types/local";
 import type { PatientDocument } from "@/types/operations";
-import type { PatientSearchRow } from "@/types/workflow";
+import type {
+  ConsultationAppointmentSummary,
+  ConsultationPatientEntry,
+} from "@/types/workflow";
 
 export const Route = createFileRoute("/admin/patients")({
   component: PatientConsultationView,
@@ -32,6 +34,19 @@ function formatVisitRxText(visit: ClinicalVisit): string {
   return lines.join("\n");
 }
 
+function pickDefaultAppointment(
+  appointments: ConsultationAppointmentSummary[],
+  preferredAppointmentId?: string,
+): ConsultationAppointmentSummary | null {
+  if (preferredAppointmentId) {
+    const exact = appointments.find((a) => a.id === preferredAppointmentId);
+    if (exact) return exact;
+  }
+  const active = appointments.find((a) => !["cancelled", "no_show", "completed"].includes(a.status));
+  if (active) return active;
+  return appointments[0] ?? null;
+}
+
 function PatientConsultationView() {
   const searchParams = useSearch({ strict: false }) as {
     patientId?: string;
@@ -40,59 +55,99 @@ function PatientConsultationView() {
   const { clinics } = useClinicContext();
 
   const [query, setQuery] = useState("");
-  const [selectedPatientId, setSelectedPatientId] = useState<string>(
-    searchParams.patientId ?? "",
-  );
-  const [selectedAppointmentId, setSelectedAppointmentId] = useState<string>(
-    searchParams.appointmentId ?? "",
+  const [selectedEntryKey, setSelectedEntryKey] = useState<string>("");
+  const [selectedRecordKey, setSelectedRecordKey] = useState<string>(
+    searchParams.appointmentId ? `apt:${searchParams.appointmentId}` : "",
   );
 
-  const patientsRemote = useClinicalData<PatientSearchRow[]>(
-    `/admin/patients/search?q=${encodeURIComponent(query)}&clinicId=all&conditionId=&clinical=${encodeURIComponent(query)}`,
+  const patientsRemote = useClinicalData<ConsultationPatientEntry[]>(
+    `/admin/consultation-patients?q=${encodeURIComponent(query)}`,
   );
-  const apptsRemote = useClinicalData<Appointment[]>("/admin/appointments?clinicId=all");
 
   const patients = patientsRemote.data ?? [];
-  const allAppointments = apptsRemote.data ?? [];
 
+  // Match route search params to the right patient entry + appointment
   useEffect(() => {
-    if (searchParams.patientId) setSelectedPatientId(searchParams.patientId);
-    if (searchParams.appointmentId) setSelectedAppointmentId(searchParams.appointmentId);
-  }, [searchParams.patientId, searchParams.appointmentId]);
-
-  // Auto-select first patient when list loads and none is selected
-  useEffect(() => {
-    if (!selectedPatientId && patients.length > 0 && patients[0]) {
-      setSelectedPatientId(patients[0].id);
+    if (!patients.length) return;
+    if (searchParams.appointmentId) {
+      const match = patients.find((p) =>
+        p.appointments.some((a) => a.id === searchParams.appointmentId),
+      );
+      if (match) {
+        setSelectedEntryKey(match.key);
+        setSelectedRecordKey(`apt:${searchParams.appointmentId}`);
+        return;
+      }
     }
-  }, [patients, selectedPatientId]);
+    if (searchParams.patientId) {
+      const match =
+        patients.find((p) => p.patientId === searchParams.patientId && p.isAccountOwner) ??
+        patients.find((p) => p.patientId === searchParams.patientId);
+      if (match) {
+        setSelectedEntryKey(match.key);
+      }
+    }
+  }, [patients, searchParams.patientId, searchParams.appointmentId]);
 
-  const activePatientId = selectedPatientId || patients[0]?.id || "";
+  const activeEntry = useMemo(() => {
+    if (!patients.length) return null;
+    if (selectedEntryKey) {
+      const found = patients.find((p) => p.key === selectedEntryKey);
+      if (found) return found;
+    }
+    return patients[0] ?? null;
+  }, [patients, selectedEntryKey]);
+
+  const activePatientId = activeEntry?.patientId ?? "";
 
   const recordRemote = useClinicalData<ClinicalRecord>(
     activePatientId ? `/admin/patients/${encodeURIComponent(activePatientId)}/record` : null,
   );
   const docsRemote = useClinicalData<PatientDocument[]>(
-    activePatientId ? `/admin/documents?patientId=${encodeURIComponent(activePatientId)}` : null,
+    activePatientId
+      ? `/documents?patientId=${encodeURIComponent(activePatientId)}&clinicId=all`
+      : null,
   );
 
-  // Match active appointment for this patient
-  const activeAppointment = useMemo(() => {
-    if (!activePatientId) return null;
-    if (selectedAppointmentId) {
-      const found = allAppointments.find(
-        (a) => a.id === selectedAppointmentId && a.patientId === activePatientId,
-      );
-      if (found) return found;
+  const unlinkedVisits = useMemo(() => {
+    if (!activeEntry?.isAccountOwner) return [];
+    return (recordRemote.data?.visits ?? []).filter((v) => !v.appointmentId);
+  }, [activeEntry?.isAccountOwner, recordRemote.data?.visits]);
+
+  // Resolve the selected appointment or legacy visit record
+  const { activeAppointment, activeLegacyVisit } = useMemo(() => {
+    if (!activeEntry) {
+      return {
+        activeAppointment: null as ConsultationAppointmentSummary | null,
+        activeLegacyVisit: null as ClinicalVisit | null,
+      };
     }
-    return (
-      allAppointments.find(
-        (a) =>
-          a.patientId === activePatientId &&
-          !["cancelled", "no_show"].includes(a.status),
-      ) ?? null
-    );
-  }, [activePatientId, selectedAppointmentId, allAppointments]);
+    if (selectedRecordKey.startsWith("visit:")) {
+      const vid = selectedRecordKey.slice(6);
+      const foundVisit = unlinkedVisits.find((v) => v.id === vid) ?? null;
+      if (foundVisit) {
+        return { activeAppointment: null, activeLegacyVisit: foundVisit };
+      }
+    }
+    if (selectedRecordKey.startsWith("apt:")) {
+      const aid = selectedRecordKey.slice(4);
+      const foundApt = activeEntry.appointments.find((a) => a.id === aid) ?? null;
+      if (foundApt) {
+        return { activeAppointment: foundApt, activeLegacyVisit: null };
+      }
+    }
+    const defApt = pickDefaultAppointment(activeEntry.appointments, searchParams.appointmentId);
+    if (defApt) {
+      return { activeAppointment: defApt, activeLegacyVisit: null };
+    }
+    return { activeAppointment: null, activeLegacyVisit: unlinkedVisits[0] ?? null };
+  }, [activeEntry, selectedRecordKey, unlinkedVisits, searchParams.appointmentId]);
+
+  const resolvedRecordKey = activeAppointment
+    ? `apt:${activeAppointment.id}`
+    : activeLegacyVisit
+      ? `visit:${activeLegacyVisit.id}`
+      : "";
 
   const contextRemote = useClinicalData<AppointmentContext>(
     activeAppointment
@@ -100,43 +155,65 @@ function PatientConsultationView() {
       : null,
   );
 
+  // Completed visit associated with the currently selected dropdown item
+  const selectedCompletedVisit = useMemo(() => {
+    const allVisits = recordRemote.data?.visits ?? [];
+    if (activeLegacyVisit) {
+      return activeLegacyVisit.status === "completed" ? activeLegacyVisit : null;
+    }
+    if (!activeAppointment) return null;
+    if (activeAppointment.visitId) {
+      const byId = allVisits.find((v) => v.id === activeAppointment.visitId);
+      if (byId && byId.status === "completed") return byId;
+    }
+    const byAppt = allVisits.find(
+      (v) => v.appointmentId === activeAppointment.id && v.status === "completed",
+    );
+    return byAppt ?? null;
+  }, [recordRemote.data?.visits, activeAppointment, activeLegacyVisit]);
+
   // Prescription form state
   const [diagnosis, setDiagnosis] = useState("");
   const [rxNotes, setRxNotes] = useState("");
   const [followUp, setFollowUp] = useState("");
   const [submittingRx, setSubmittingRx] = useState(false);
 
-  // Previous prescription viewer modal
-  const [selectedOldRxIndex, setSelectedOldRxIndex] = useState("0");
+  // Prescription viewer modal
   const [modalRx, setModalRx] = useState<ClinicalVisit | null>(null);
 
   // Attach report form state
   const [reportTitle, setReportTitle] = useState("");
-  const [reportFile, setReportFile] = useState<File | null>(null);
+  const [reportFiles, setReportFiles] = useState<File[]>([]);
   const [uploadingReport, setUploadingReport] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const completedVisits = useMemo(
-    () => (recordRemote.data?.visits ?? []).filter((v) => v.status === "completed"),
-    [recordRemote.data?.visits],
-  );
-  const inProgressVisit = useMemo(
-    () => (recordRemote.data?.visits ?? []).find((v) => v.status === "in_progress") ?? null,
-    [recordRemote.data?.visits],
-  );
+  const matchingInProgressVisit = useMemo(() => {
+    const visits = recordRemote.data?.visits ?? [];
+    if (activeAppointment) {
+      return (
+        visits.find((v) => v.appointmentId === activeAppointment.id && v.status === "in_progress") ??
+        null
+      );
+    }
+    return visits.find((v) => !v.appointmentId && v.status === "in_progress") ?? null;
+  }, [recordRemote.data?.visits, activeAppointment]);
 
   useEffect(() => {
-    setSelectedOldRxIndex("0");
     setDiagnosis("");
     setRxNotes("");
     setFollowUp("");
-  }, [activePatientId]);
+  }, [activeEntry?.key, resolvedRecordKey]);
 
   const handleSubmitPrescription = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activePatientId) return;
+    if (activeAppointment?.status === "completed" || selectedCompletedVisit) {
+      toast.info("This consultation is already completed.");
+      return;
+    }
     const clinicId =
       activeAppointment?.clinicId ||
-      inProgressVisit?.clinicId ||
+      matchingInProgressVisit?.clinicId ||
       clinics[0]?.id ||
       "";
     if (!clinicId) {
@@ -145,7 +222,13 @@ function PatientConsultationView() {
     }
     setSubmittingRx(true);
     try {
-      let visitId = inProgressVisit?.id;
+      const complaintText =
+        contextRemote.data?.patientNotes ||
+        activeAppointment?.patientNotes ||
+        activeAppointment?.reason ||
+        "Clinical consultation";
+
+      let visitId = matchingInProgressVisit?.id;
       if (!visitId) {
         const started = await api<ClinicalVisit>(
           `/admin/patients/${encodeURIComponent(activePatientId)}/visits`,
@@ -154,10 +237,7 @@ function PatientConsultationView() {
             body: {
               clinicId,
               ...(activeAppointment ? { appointmentId: activeAppointment.id } : {}),
-              reasonForVisit:
-                contextRemote.data?.patientNotes ||
-                activeAppointment?.reason ||
-                "Clinical consultation",
+              reasonForVisit: complaintText,
             },
           },
         );
@@ -167,10 +247,7 @@ function PatientConsultationView() {
       await api(`/admin/visits/${encodeURIComponent(visitId)}/complete`, {
         method: "POST",
         body: {
-          reasonForVisit:
-            contextRemote.data?.patientNotes ||
-            activeAppointment?.reason ||
-            "Clinical consultation",
+          reasonForVisit: complaintText,
           chiefComplaint: diagnosis.trim(),
           historyNotes: "",
           examinationNotes: "",
@@ -202,9 +279,11 @@ function PatientConsultationView() {
       setDiagnosis("");
       setRxNotes("");
       setFollowUp("");
+      invalidateClinicalCache("/admin/consultation-patients");
       invalidateClinicalCache("/admin/patients");
+      patientsRemote.reload();
       recordRemote.reload();
-      apptsRemote.reload();
+      contextRemote.reload();
       window.dispatchEvent(new Event("queuecare:updated"));
     } catch (err) {
       toast.error(friendlyError(err));
@@ -213,41 +292,65 @@ function PatientConsultationView() {
     }
   };
 
-  const handleAttachReport = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!activePatientId || !reportFile || !reportTitle.trim()) {
-      toast.error("Choose a PDF/image file and enter a report title.");
-      return;
-    }
+  const uploadFiles = async (filesToUpload: File[]) => {
+    if (!activePatientId || filesToUpload.length === 0) return;
     const clinicId = activeAppointment?.clinicId || clinics[0]?.id || "";
     if (!clinicId) {
       toast.error("No clinic available for document upload.");
       return;
     }
     setUploadingReport(true);
+    let uploadedCount = 0;
     try {
-      const prep = await api<{ id: string; uploadUrl: string }>("/admin/documents/prepare", {
-        method: "POST",
-        body: {
-          patientId: activePatientId,
-          clinicId,
-          documentType: "medical_document",
-          title: reportTitle.trim(),
-          description: "",
-          filename: reportFile.name,
-          mimeType: reportFile.type || "application/pdf",
-          fileSize: reportFile.size,
-          patientVisible: true,
-        },
-      });
-      await uploadPrivateFile(prep.uploadUrl, reportFile, () => {});
-      await api(`/admin/documents/${encodeURIComponent(prep.id)}/complete`, {
-        method: "POST",
-        body: {},
-      });
-      toast.success("Medical report attached to patient record");
+      const customTitle = reportTitle.trim();
+      for (const file of filesToUpload) {
+        const defaultTitle = file.name.replace(/\.[^.]+$/, "") || file.name;
+        const title =
+          customTitle && filesToUpload.length === 1
+            ? customTitle
+            : customTitle
+              ? `${customTitle} — ${defaultTitle}`
+              : defaultTitle;
+        const mimeType =
+          file.type === "image/jpeg" || file.type === "image/png"
+            ? file.type
+            : "application/pdf";
+        const prep = await api<{ id: string; url?: string; ready?: boolean }>("/documents/upload", {
+          method: "POST",
+          body: {
+            patientId: activePatientId,
+            clinicId,
+            visitId: activeAppointment?.visitId ?? selectedCompletedVisit?.id ?? null,
+            documentType: "medical_document",
+            title: title.slice(0, 160),
+            description: "",
+            filename: file.name,
+            mimeType,
+            fileSize: file.size,
+          },
+        });
+        if (prep.url) {
+          await uploadPrivateFile(prep.url, file, () => {});
+        }
+        await api(`/documents/${encodeURIComponent(prep.id)}/complete`, {
+          method: "POST",
+          body: {},
+        });
+        await api(`/documents/${encodeURIComponent(prep.id)}/release`, {
+          method: "PUT",
+          body: { patientVisible: true },
+        }).catch(() => {});
+        uploadedCount++;
+      }
+      toast.success(
+        uploadedCount === 1
+          ? "Medical report attached to patient record"
+          : `${uploadedCount} medical reports attached to patient record`,
+      );
       setReportTitle("");
-      setReportFile(null);
+      setReportFiles([]);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+      invalidateClinicalCache("/documents");
       docsRemote.reload();
     } catch (err) {
       toast.error(friendlyError(err));
@@ -256,30 +359,73 @@ function PatientConsultationView() {
     }
   };
 
-  const handleDownloadDocument = async (docId: string) => {
+  const handleAttachButtonClick = () => {
+    if (uploadingReport) return;
+    if (reportFiles.length === 0) {
+      fileInputRef.current?.click();
+      return;
+    }
+    void uploadFiles(reportFiles);
+  };
+
+  const openOrDownloadSignedUrl = async (url: string, filename: string, mode: "view" | "download") => {
+    if (mode === "view") {
+      window.open(url, "_blank", "noopener,noreferrer");
+      return;
+    }
+    try {
+      const response = await fetch(url);
+      if (!response.ok) throw new Error("Download failed");
+      const blob = await response.blob();
+      const objectUrl = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = objectUrl;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(objectUrl);
+    } catch {
+      window.open(url, "_blank", "noopener,noreferrer");
+    }
+  };
+
+  const handleDocumentAction = async (
+    docId: string,
+    filename: string,
+    mode: "view" | "download",
+  ) => {
     try {
       const res = await api<{ url: string }>(`/documents/${encodeURIComponent(docId)}/download`);
-      window.open(res.url, "_blank", "noopener,noreferrer");
+      await openOrDownloadSignedUrl(res.url, filename, mode);
     } catch (err) {
       toast.error(friendlyError(err));
     }
   };
 
-  const handleDownloadAttachment = async (attId: string) => {
+  const handleAttachmentAction = async (
+    attId: string,
+    filename: string,
+    mode: "view" | "download",
+  ) => {
     try {
       const res = await api<{ url: string }>(
         `/appointment-attachments/${encodeURIComponent(attId)}/download`,
       );
-      window.open(res.url, "_blank", "noopener,noreferrer");
+      await openOrDownloadSignedUrl(res.url, filename, mode);
     } catch (err) {
       toast.error(friendlyError(err));
     }
   };
 
   const patientProfile = recordRemote.data?.profile;
-  const patientAge = ageOnDate(patientProfile?.dateOfBirth ?? null);
+  const patientAge = activeEntry?.isAccountOwner
+    ? ageOnDate(patientProfile?.dateOfBirth ?? null)
+    : null;
   const documents = docsRemote.data ?? [];
   const attachments = contextRemote.data?.attachments ?? [];
+  const isAppointmentCompleted =
+    activeAppointment?.status === "completed" || Boolean(selectedCompletedVisit);
 
   return (
     <div className="space-y-6">
@@ -315,7 +461,7 @@ function PatientConsultationView() {
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search disease or keyword (e.g., fever)..."
+              placeholder="Search disease, symptom, or name..."
               className="w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-teal-500"
             />
           </div>
@@ -331,20 +477,21 @@ function PatientConsultationView() {
                   No matching patient records found
                 </p>
                 <p className="text-[11px] text-slate-400 mt-1">
-                  Try another disease or keyword such as &ldquo;fever&rdquo;, &ldquo;cough&rdquo;, or &ldquo;thyroid&rdquo;.
+                  Try another disease, symptom, or patient name.
                 </p>
               </div>
             ) : (
               patients.map((pat) => {
-                const isSelected = pat.id === activePatientId;
-                const patApt = allAppointments.find((a) => a.patientId === pat.id);
+                const isSelected = pat.key === activeEntry?.key;
+                const primaryApt = pickDefaultAppointment(pat.appointments);
                 return (
                   <button
-                    key={pat.id}
+                    key={pat.key}
                     type="button"
                     onClick={() => {
-                      setSelectedPatientId(pat.id);
-                      setSelectedAppointmentId(patApt?.id ?? "");
+                      setSelectedEntryKey(pat.key);
+                      const def = pickDefaultAppointment(pat.appointments);
+                      setSelectedRecordKey(def ? `apt:${def.id}` : "");
                     }}
                     className={`w-full text-left px-4 py-3.5 transition flex items-start justify-between gap-3 border-l-4 ${
                       isSelected
@@ -358,22 +505,24 @@ function PatientConsultationView() {
                           isSelected ? "text-teal-900" : "text-slate-900"
                         }`}
                       >
-                        {pat.full_name}
+                        {pat.displayName}
                       </p>
                       <p className="text-xs text-slate-500 mt-0.5 truncate">{pat.phone}</p>
                       <p className="text-[11px] text-slate-400 mt-0.5 truncate">
-                        {pat.clinic_name || "General Record"}
+                        {primaryApt?.clinicName || pat.clinicName || "General Record"}
                       </p>
                     </div>
-                    {patApt && (
+                    {primaryApt && (
                       <span
                         className={`text-[11px] font-semibold px-2 py-0.5 rounded-full shrink-0 capitalize ${
-                          patApt.status === "completed"
+                          primaryApt.status === "completed"
                             ? "bg-emerald-50 text-emerald-700"
-                            : "bg-blue-50 text-blue-700"
+                            : primaryApt.status === "cancelled" || primaryApt.status === "no_show"
+                              ? "bg-slate-100 text-slate-500"
+                              : "bg-blue-50 text-blue-700"
                         }`}
                       >
-                        {patApt.status.replaceAll("_", " ")}
+                        {primaryApt.status.replaceAll("_", " ")}
                       </span>
                     )}
                   </button>
@@ -385,7 +534,7 @@ function PatientConsultationView() {
 
         {/* Right Side: Active Patient Consultation Workspace */}
         <div className="lg:col-span-8 space-y-5">
-          {!activePatientId ? (
+          {!activeEntry ? (
             <div className="bg-white rounded-2xl border border-slate-200/80 p-8 text-center text-sm text-slate-500">
               Select a patient from the list to begin consultation.
             </div>
@@ -397,43 +546,51 @@ function PatientConsultationView() {
             <>
               {/* Booking Form Summary */}
               <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-6 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-100">
+                <div className="pb-4 border-b border-slate-100 space-y-3">
                   <div>
-                    <h3 className="font-bold text-slate-900 text-lg">
-                      {patientProfile?.fullName}
-                    </h3>
+                    <h3 className="font-bold text-slate-900 text-lg">{activeEntry.displayName}</h3>
                     <p className="text-xs text-slate-500 mt-0.5">
-                      {patientProfile?.phone}
-                      {patientAge !== null ? ` · ${patientAge} yrs` : ""}
+                      {patientProfile?.phone || activeEntry.phone}
+                      {patientAge !== null ? ` • ${patientAge} yrs` : ""}
                       {activeAppointment
-                        ? ` · ${activeAppointment.clinicName} · ${formatDateOnly(activeAppointment.scheduledAt)} at ${formatTime12h(activeAppointment.scheduledAt)}`
-                        : " · Direct Consultation"}
+                        ? ` • ${activeAppointment.clinicName} • ${formatDateOnly(activeAppointment.scheduledAt)} at ${formatTime12h(activeAppointment.scheduledAt)}`
+                        : activeLegacyVisit
+                          ? ` • ${activeLegacyVisit.clinicName} • ${formatDateOnly(activeLegacyVisit.visitAt)}`
+                          : " • Direct Consultation"}
                     </p>
                   </div>
 
-                  {completedVisits.length > 0 && (
-                    <div className="flex items-center gap-2">
+                  {(activeEntry.appointments.length > 0 || unlinkedVisits.length > 0) && (
+                    <div className="flex flex-wrap items-center justify-between gap-2.5 pt-1">
                       <select
-                        value={selectedOldRxIndex}
-                        onChange={(e) => setSelectedOldRxIndex(e.target.value)}
-                        className="text-xs font-medium bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-700 focus:outline-none focus:border-teal-500"
+                        value={resolvedRecordKey}
+                        onChange={(e) => setSelectedRecordKey(e.target.value)}
+                        aria-label="Select appointment or consultation record"
+                        className="text-xs font-medium bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-700 focus:outline-none focus:border-teal-500 min-w-[240px] max-w-full"
                       >
-                        {completedVisits.map((v, idx) => (
-                          <option key={v.id} value={String(idx)}>
-                            {formatDateOnly(v.visitAt)} — {v.diagnosis || "Consultation"}
+                        {activeEntry.appointments.map((apt) => (
+                          <option key={apt.id} value={`apt:${apt.id}`}>
+                            {formatDateOnly(apt.scheduledAt)} at {formatTime12h(apt.scheduledAt)} —{" "}
+                            {apt.clinicName} ({apt.status.replaceAll("_", " ")})
+                          </option>
+                        ))}
+                        {unlinkedVisits.map((v) => (
+                          <option key={v.id} value={`visit:${v.id}`}>
+                            {formatDateOnly(v.visitAt)} — {v.diagnosis || "Consultation"} (
+                            {v.status.replaceAll("_", " ")})
                           </option>
                         ))}
                       </select>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const rx = completedVisits[Number(selectedOldRxIndex)];
-                          if (rx) setModalRx(rx);
-                        }}
-                        className="px-3.5 py-2 text-xs font-semibold text-teal-700 bg-teal-50 hover:bg-teal-100 rounded-xl transition whitespace-nowrap"
-                      >
-                        View Prescription
-                      </button>
+
+                      {isAppointmentCompleted && selectedCompletedVisit && (
+                        <button
+                          type="button"
+                          onClick={() => setModalRx(selectedCompletedVisit)}
+                          className="px-3.5 py-2 text-xs font-semibold text-teal-700 bg-teal-50 hover:bg-teal-100 rounded-xl transition whitespace-nowrap"
+                        >
+                          View Prescription
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>
@@ -442,10 +599,12 @@ function PatientConsultationView() {
                   <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1.5">
                     Reason / Patient Complaint
                   </p>
-                  <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/70 text-sm text-slate-800 leading-relaxed min-h-[76px]">
+                  <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/70 text-sm text-slate-800 leading-relaxed min-h-[76px] whitespace-pre-line">
                     {contextRemote.data?.patientNotes ||
+                      activeAppointment?.patientNotes ||
                       activeAppointment?.reason ||
-                      "General clinical consultation & prescription review"}
+                      activeLegacyVisit?.reasonForVisit ||
+                      "No complaint or symptoms recorded for this appointment."}
                   </div>
                 </div>
               </div>
@@ -453,57 +612,79 @@ function PatientConsultationView() {
               {/* Write Prescription Form */}
               <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-6">
                 <h4 className="font-bold text-slate-900 text-base mb-4">Write Prescription</h4>
-                <form onSubmit={handleSubmitPrescription} className="space-y-4">
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                      Diagnosis
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={diagnosis}
-                      onChange={(e) => setDiagnosis(e.target.value)}
-                      placeholder="e.g., Acute Viral Upper Respiratory Infection"
-                      className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-teal-500"
-                    />
+                {isAppointmentCompleted ? (
+                  <div className="p-4 rounded-xl bg-emerald-50/70 border border-emerald-200/80 flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <p className="text-sm font-semibold text-emerald-900">
+                        Consultation Completed
+                      </p>
+                      <p className="text-xs text-emerald-700 mt-0.5">
+                        A prescription has already been submitted for this visit.
+                      </p>
+                    </div>
+                    {selectedCompletedVisit && (
+                      <button
+                        type="button"
+                        onClick={() => setModalRx(selectedCompletedVisit)}
+                        className="px-3.5 py-2 text-xs font-semibold text-teal-700 bg-white border border-teal-200 hover:bg-teal-50 rounded-xl transition"
+                      >
+                        View Prescription
+                      </button>
+                    )}
                   </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                      Medicines &amp; Dosage Instructions
-                    </label>
-                    <textarea
-                      rows={4}
-                      required
-                      value={rxNotes}
-                      onChange={(e) => setRxNotes(e.target.value)}
-                      placeholder="1. Tab. Paracetamol 500mg — 1 tab every 8 hours after meals..."
-                      className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-teal-500"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                      Follow-Up Message
-                    </label>
-                    <input
-                      type="text"
-                      value={followUp}
-                      onChange={(e) => setFollowUp(e.target.value)}
-                      placeholder="e.g., Follow up in 7 days if symptoms persist"
-                      className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-teal-500"
-                    />
-                  </div>
-                  <div className="pt-1 flex justify-end">
-                    <button
-                      type="submit"
-                      disabled={submittingRx}
-                      className="px-5 py-2.5 bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white text-xs font-semibold rounded-xl shadow-xs transition"
-                    >
-                      {submittingRx
-                        ? "Submitting…"
-                        : "Submit Prescription & Complete Visit"}
-                    </button>
-                  </div>
-                </form>
+                ) : (
+                  <form onSubmit={handleSubmitPrescription} className="space-y-4">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                        Diagnosis
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={diagnosis}
+                        onChange={(e) => setDiagnosis(e.target.value)}
+                        placeholder="e.g., Acute Viral Upper Respiratory Infection"
+                        className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-teal-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                        Medicines &amp; Dosage Instructions
+                      </label>
+                      <textarea
+                        rows={4}
+                        required
+                        value={rxNotes}
+                        onChange={(e) => setRxNotes(e.target.value)}
+                        placeholder="1. Tab. Paracetamol 500mg — 1 tab every 8 hours after meals..."
+                        className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-teal-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                        Follow-Up Message
+                      </label>
+                      <input
+                        type="text"
+                        value={followUp}
+                        onChange={(e) => setFollowUp(e.target.value)}
+                        placeholder="e.g., Follow up in 7 days if symptoms persist"
+                        className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-teal-500"
+                      />
+                    </div>
+                    <div className="pt-1 flex justify-end">
+                      <button
+                        type="submit"
+                        disabled={submittingRx}
+                        className="px-5 py-2.5 bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white text-xs font-semibold rounded-xl shadow-xs transition"
+                      >
+                        {submittingRx
+                          ? "Submitting…"
+                          : "Submit Prescription & Complete Visit"}
+                      </button>
+                    </div>
+                  </form>
+                )}
               </div>
 
               {/* Medical Reports Section */}
@@ -515,30 +696,74 @@ function PatientConsultationView() {
                       Patient-uploaded reports and doctor clinical attachments
                     </p>
                   </div>
-                  <form onSubmit={handleAttachReport} className="flex flex-wrap items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <input
                       type="text"
-                      required
                       value={reportTitle}
                       onChange={(e) => setReportTitle(e.target.value)}
-                      placeholder="Report title (e.g., Chest X-Ray)"
+                      placeholder="Report title (optional)"
                       className="px-3 py-2 border border-slate-200 rounded-xl text-xs focus:outline-none focus:border-teal-500"
                     />
                     <input
+                      ref={fileInputRef}
                       type="file"
+                      multiple
                       accept=".pdf,image/jpeg,image/png"
-                      onChange={(e) => setReportFile(e.target.files?.[0] ?? null)}
-                      className="text-xs text-slate-600 max-w-[180px]"
+                      onChange={(e) => {
+                        const selected = Array.from(e.target.files ?? []);
+                        if (selected.length > 0) {
+                          setReportFiles((prev) => [...prev, ...selected]);
+                        }
+                      }}
+                      className="sr-only"
                     />
                     <button
-                      type="submit"
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      disabled={uploadingReport}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold rounded-xl transition whitespace-nowrap"
+                    >
+                      <Paperclip className="w-3.5 h-3.5" />
+                      <span>Choose Files</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleAttachButtonClick}
                       disabled={uploadingReport}
                       className="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-semibold rounded-xl transition whitespace-nowrap"
                     >
-                      {uploadingReport ? "Uploading…" : "+ Attach Report"}
+                      {uploadingReport
+                        ? "Uploading…"
+                        : reportFiles.length > 0
+                          ? `Upload (${reportFiles.length})`
+                          : "+ Attach Report"}
                     </button>
-                  </form>
+                  </div>
                 </div>
+
+                {reportFiles.length > 0 && (
+                  <div className="flex flex-wrap gap-2">
+                    {reportFiles.map((file, idx) => (
+                      <span
+                        key={`${file.name}-${idx}`}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-teal-50 border border-teal-200/80 text-xs text-teal-800"
+                      >
+                        <FileText className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate max-w-[200px]">{file.name}</span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setReportFiles((prev) => prev.filter((_, i) => i !== idx))
+                          }
+                          aria-label={`Remove ${file.name}`}
+                          className="text-teal-700 hover:text-teal-950"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
 
                 <div className="space-y-2.5">
                   {attachments.map((att) => (
@@ -556,13 +781,26 @@ function PatientConsultationView() {
                         </p>
                       </div>
                       {att.status === "ready" ? (
-                        <button
-                          type="button"
-                          onClick={() => void handleDownloadAttachment(att.id)}
-                          className="text-[11px] font-semibold text-teal-700 bg-teal-50 hover:bg-teal-100 px-2.5 py-1 rounded-lg shrink-0"
-                        >
-                          Download
-                        </button>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => void handleAttachmentAction(att.id, att.filename, "view")}
+                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-100 px-2.5 py-1 rounded-lg"
+                          >
+                            <Eye className="w-3 h-3" />
+                            <span>View</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void handleAttachmentAction(att.id, att.filename, "download")
+                            }
+                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-teal-700 bg-teal-50 hover:bg-teal-100 px-2.5 py-1 rounded-lg"
+                          >
+                            <Download className="w-3 h-3" />
+                            <span>Download</span>
+                          </button>
+                        </div>
                       ) : (
                         <span className="text-[11px] font-semibold text-slate-500 bg-slate-100 px-2.5 py-1 rounded-lg shrink-0">
                           {att.status}
@@ -585,13 +823,28 @@ function PatientConsultationView() {
                           {doc.original_filename}
                         </p>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => void handleDownloadDocument(doc.id)}
-                        className="text-[11px] font-semibold text-teal-700 bg-teal-50 hover:bg-teal-100 px-2.5 py-1 rounded-lg shrink-0"
-                      >
-                        Download
-                      </button>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void handleDocumentAction(doc.id, doc.original_filename, "view")
+                          }
+                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-100 px-2.5 py-1 rounded-lg"
+                        >
+                          <Eye className="w-3 h-3" />
+                          <span>View</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void handleDocumentAction(doc.id, doc.original_filename, "download")
+                          }
+                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-teal-700 bg-teal-50 hover:bg-teal-100 px-2.5 py-1 rounded-lg"
+                        >
+                          <Download className="w-3 h-3" />
+                          <span>Download</span>
+                        </button>
+                      </div>
                     </div>
                   ))}
 
@@ -605,7 +858,7 @@ function PatientConsultationView() {
         </div>
       </div>
 
-      {/* Old Prescription Viewer Modal */}
+      {/* Prescription Viewer Modal */}
       {modalRx && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
           <div className="bg-white rounded-2xl max-w-xl w-full shadow-xl border border-slate-200 overflow-hidden">
@@ -613,7 +866,7 @@ function PatientConsultationView() {
               <div>
                 <h3 className="font-bold text-slate-900 text-lg">Prescription</h3>
                 <p className="text-xs text-slate-500">
-                  {modalRx.patientName} &bull; {modalRx.clinicName} &bull;{" "}
+                  {activeEntry?.displayName || modalRx.patientName} &bull; {modalRx.clinicName} &bull;{" "}
                   {formatDateOnly(modalRx.visitAt)}
                 </p>
               </div>
@@ -630,7 +883,9 @@ function PatientConsultationView() {
               <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/70 flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <p className="text-[11px] font-semibold text-slate-400 uppercase">Patient</p>
-                  <p className="font-semibold text-slate-900">{modalRx.patientName}</p>
+                  <p className="font-semibold text-slate-900">
+                    {activeEntry?.displayName || modalRx.patientName}
+                  </p>
                 </div>
                 <div className="text-right">
                   <p className="text-[11px] font-semibold text-slate-400 uppercase">Date</p>

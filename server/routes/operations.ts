@@ -55,7 +55,7 @@ export function operationsRoutes(
   r.get("/patient/appointments", requireRole(db, "patient"), async (_req, res) => {
     const rows = await many<Record<string, unknown>>(
       db,
-      "SELECT a.*,CASE WHEN a.status='completed' THEN 'completed' ELSE COALESCE(w.status,a.status) END status,c.name clinic_name,t.id token_id,t.token_code,t.status token_status FROM appointments a JOIN clinics c ON c.id=a.clinic_id LEFT JOIN appointment_workflow w ON w.appointment_id=a.id LEFT JOIN tokens t ON t.appointment_id=a.id WHERE a.patient_id=? ORDER BY CASE WHEN (CASE WHEN a.status='completed' THEN 'completed' ELSE COALESCE(w.status,a.status) END) IN ('scheduled','confirmed','checked_in') AND substr(a.scheduled_at,1,10)>=? THEN 0 ELSE 1 END ASC, CASE WHEN (CASE WHEN a.status='completed' THEN 'completed' ELSE COALESCE(w.status,a.status) END) IN ('scheduled','confirmed','checked_in') AND substr(a.scheduled_at,1,10)>=? THEN a.scheduled_at ELSE '' END ASC, a.scheduled_at DESC LIMIT 200",
+      "SELECT a.*,CASE WHEN a.status='completed' THEN 'completed' ELSE COALESCE(w.status,a.status) END status,c.name clinic_name,COALESCE(NULLIF(TRIM(ctx.patient_name),''),'') booked_patient_name,t.id token_id,t.token_code,t.status token_status FROM appointments a JOIN clinics c ON c.id=a.clinic_id LEFT JOIN appointment_workflow w ON w.appointment_id=a.id LEFT JOIN appointment_context ctx ON ctx.appointment_id=a.id LEFT JOIN tokens t ON t.appointment_id=a.id WHERE a.patient_id=? ORDER BY CASE WHEN (CASE WHEN a.status='completed' THEN 'completed' ELSE COALESCE(w.status,a.status) END) IN ('scheduled','confirmed','checked_in') AND substr(a.scheduled_at,1,10)>=? THEN 0 ELSE 1 END ASC, CASE WHEN (CASE WHEN a.status='completed' THEN 'completed' ELSE COALESCE(w.status,a.status) END) IN ('scheduled','confirmed','checked_in') AND substr(a.scheduled_at,1,10)>=? THEN a.scheduled_at ELSE '' END ASC, a.scheduled_at DESC LIMIT 200",
       user(res).id,
       clinicDayKey(),
       clinicDayKey(),
@@ -70,7 +70,7 @@ export function operationsRoutes(
         clinicId: a["clinic_id"],
         clinicName: a["clinic_name"],
         patientId: a["patient_id"],
-        patientName: user(res).full_name,
+        patientName: String(a["booked_patient_name"] || user(res).full_name),
         scheduledAt: a["scheduled_at"],
         status: a["status"],
         reason: a["reason"],

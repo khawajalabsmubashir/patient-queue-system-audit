@@ -79,21 +79,24 @@ export function tokenDocumentRoutes(db: Database) {
     res.send(await finished);
   });
 
-  r.get("/patient/visits/:id/prescription-pdf", requireRole(db, "patient"), async (req, res) => {
-    const user = res.locals["user"] as UserRow;
-    const visit = await visitDetail(db, String(req.params["id"]), user.id);
+  async function sendPrescriptionPdf(
+    res: import("express").Response,
+    visitId: string,
+    patientId?: string,
+  ) {
+    const visit = await visitDetail(db, visitId, patientId);
     const visitDate = (visit.visitAt || "").slice(0, 10) || "visit";
     const pdf = new PDFDocument({
       size: "A4",
       margin: 50,
-      info: { Title: "Neuro Spine Care Center Prescription" },
+      info: { Title: "MedFlow Prescription" },
     });
     const chunks: Buffer[] = [];
     pdf.on("data", (c) => chunks.push(c));
     const finished = new Promise<Buffer>((resolve) =>
       pdf.on("end", () => resolve(Buffer.concat(chunks))),
     );
-    pdf.fillColor("#0F766E").fontSize(20).text("Neuro Spine Care Center");
+    pdf.fillColor("#0F766E").fontSize(20).text("MedFlow Clinical Workspace");
     pdf.moveDown(0.5).fillColor("#152b29").fontSize(15).text(visit.clinicName);
     if (visit.clinicAddress || visit.clinicPhone) {
       pdf
@@ -146,15 +149,24 @@ export function tokenDocumentRoutes(db: Database) {
       .moveDown(2)
       .fontSize(8.5)
       .fillColor("#647471")
-      .text("Generated from Neuro Spine Care Center Patient Portal · " + new Date().toISOString());
+      .text("Generated from MedFlow Clinical Workspace · " + new Date().toISOString());
     pdf.end();
     res
       .type("application/pdf")
       .setHeader(
         "Content-Disposition",
-        `attachment; filename="Neuro-Spine-Care-Center-Prescription-${visitDate}.pdf"`,
+        `attachment; filename="MedFlow-Prescription-${visitDate}.pdf"`,
       );
     res.send(await finished);
+  }
+
+  r.get("/patient/visits/:id/prescription-pdf", requireRole(db, "patient"), async (req, res) => {
+    const user = res.locals["user"] as UserRow;
+    await sendPrescriptionPdf(res, String(req.params["id"]), user.id);
+  });
+
+  r.get("/admin/visits/:id/prescription-pdf", requireRole(db, "admin"), async (req, res) => {
+    await sendPrescriptionPdf(res, String(req.params["id"]));
   });
 
   return r;

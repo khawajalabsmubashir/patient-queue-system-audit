@@ -42,3 +42,30 @@ export type TodayState = {
     clinic_name: string;
   }[];
 };
+
+export type ConsultationAppointmentSummary = {
+  id: string;
+  clinicId: string;
+  clinicName: string;
+  patientId: string;
+  patientName: string;
+  scheduledAt: string;
+  status: "scheduled" | "confirmed" | "checked_in" | "completed" | "cancelled" | "no_show";
+  reason: string;
+  patientNotes: string;
+  visitId: string | null;
+  visitStatus: "in_progress" | "completed" | null;
+  diagnosis: string;
+};
+export type ConsultationPatientEntry = {
+  key: string;
+  patientId: string;
+  displayName: string;
+  isAccountOwner: boolean;
+  email: string;
+  phone: string;
+  clinicName: string | null;
+  lastActivityAt: string | null;
+  conditions: Condition[];
+  appointments: ConsultationAppointmentSummary[];
+};

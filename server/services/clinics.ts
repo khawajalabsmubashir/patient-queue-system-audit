@@ -265,7 +265,7 @@ export async function appointments(
     reason: string;
   }>(
     db,
-    `SELECT a.*,COALESCE(NULLIF(a.reason,''),ctx.patient_notes,'') reason,CASE WHEN a.status='completed' THEN 'completed' ELSE COALESCE(w.status,a.status) END status,c.name clinic_name,u.full_name FROM appointments a JOIN clinics c ON c.id=a.clinic_id JOIN users u ON u.id=a.patient_id LEFT JOIN appointment_workflow w ON w.appointment_id=a.id LEFT JOIN appointment_context ctx ON ctx.appointment_id=a.id WHERE (?='' OR a.clinic_id=?) AND (?='' OR substr(a.scheduled_at,1,10)=?) ORDER BY a.scheduled_at DESC LIMIT 200`,
+    `SELECT a.*,COALESCE(NULLIF(a.reason,''),ctx.patient_notes,'') reason,CASE WHEN a.status='completed' THEN 'completed' ELSE COALESCE(w.status,a.status) END status,c.name clinic_name,COALESCE(NULLIF(TRIM(ctx.patient_name),''),u.full_name) full_name FROM appointments a JOIN clinics c ON c.id=a.clinic_id JOIN users u ON u.id=a.patient_id LEFT JOIN appointment_workflow w ON w.appointment_id=a.id LEFT JOIN appointment_context ctx ON ctx.appointment_id=a.id WHERE (?='' OR a.clinic_id=?) AND (?='' OR substr(a.scheduled_at,1,10)=?) ORDER BY a.scheduled_at DESC LIMIT 200`,
     clinicId ?? "",
     clinicId ?? "",
     date ?? "",
@@ -298,6 +298,7 @@ export async function createAppointment(
           const d = new Date(s + ":00Z");
           return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 16) === s;
         }),
+      patientName: z.string().trim().max(120).optional(),
       patientNotes: z.string().trim().max(2000).optional(),
       reason: z.string().trim().max(300),
     })
@@ -315,14 +316,19 @@ export async function createAppointment(
     if (previous) return { id: previous.id, token: await appointmentToken(db, previous.id) };
     const slot = await validateSlot(db, clinicId, c.scheduledAt);
     if (!clinic.active) throw new ApiError(409, "CLINIC_INACTIVE", "This clinic is inactive.");
-    if (
-      !(await one(
-        db,
-        "SELECT id FROM users WHERE id=? AND role='patient' AND NOT EXISTS (SELECT 1 FROM staff_profiles sp WHERE sp.user_id=users.id)",
-        c.patientId,
-      ))
-    )
+    const patientUser = await one<{ id: string; full_name: string }>(
+      db,
+      "SELECT id,full_name FROM users WHERE id=? AND role='patient' AND NOT EXISTS (SELECT 1 FROM staff_profiles sp WHERE sp.user_id=users.id)",
+      c.patientId,
+    );
+    if (!patientUser)
       throw new ApiError(400, "INVALID_PATIENT", "Choose a patient account.");
+    const cleanBookedName = (c.patientName ?? "").trim().replace(/\s+/g, " ");
+    const accountName = patientUser.full_name.trim().replace(/\s+/g, " ");
+    const storedPatientName =
+      cleanBookedName && cleanBookedName.toLowerCase() !== accountName.toLowerCase()
+        ? cleanBookedName
+        : "";
     const id = randomUUID(),
       stamp = new Date().toISOString();
     // Appointment wall times are clinic-local (Asia/Karachi), matching queue dates.
@@ -331,10 +337,12 @@ export async function createAppointment(
         "INSERT INTO appointments (id,clinic_id,patient_id,scheduled_at,status,reason,created_by,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)",
       )
       .run(id, clinicId, c.patientId, c.scheduledAt, "scheduled", c.reason, adminId, stamp, stamp);
-    if (c.patientNotes)
+    if (c.patientNotes || storedPatientName)
       await db
-        .prepare("INSERT INTO appointment_context VALUES (?,?,?,?)")
-        .run(id, c.patientNotes, stamp, stamp);
+        .prepare(
+          "INSERT INTO appointment_context (appointment_id,patient_notes,patient_name,created_at,updated_at) VALUES (?,?,?,?,?)",
+        )
+        .run(id, c.patientNotes ?? "", storedPatientName, stamp, stamp);
     await rememberSlot(db, id, slot);
     await audit(db, adminId, "appointment.booked", "appointment", id, clinicId);
     await notification(

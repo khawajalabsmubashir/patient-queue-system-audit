@@ -1,7 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 export function migrate(db: DatabaseSync) {
   const version = Number(db.prepare("PRAGMA user_version").get()?.["user_version"] ?? 0);
-  if (version > 11) throw new Error("This database was created by a newer QueueCare version.");
+  if (version > 12) throw new Error("This database was created by a newer QueueCare version.");
   if (version >= 1) {
     if (version === 1) migrateAuthentication(db);
     if (version < 3) migrateClinics(db);
@@ -13,6 +13,7 @@ export function migrate(db: DatabaseSync) {
     if (version < 9) migrateSimplification(db);
     if (version < 10) migrateAppointmentTokens(db);
     if (version < 11) migrateAttentionLeave(db);
+    if (version < 12) migrateAppointmentPatientName(db);
     return;
   }
   db.exec(`BEGIN IMMEDIATE;
@@ -59,6 +60,7 @@ export function migrate(db: DatabaseSync) {
   migrateSimplification(db);
   migrateAppointmentTokens(db);
   migrateAttentionLeave(db);
+  migrateAppointmentPatientName(db);
 }
 
 function migrateAuthentication(db: DatabaseSync) {
@@ -274,4 +276,10 @@ CREATE TABLE appointment_attention_tags (appointment_id TEXT NOT NULL REFERENCES
 CREATE TABLE doctor_leave (id TEXT PRIMARY KEY, doctor_user_id TEXT NOT NULL REFERENCES users(id), start_date TEXT NOT NULL, end_date TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '' CHECK(length(reason)<=300), created_by TEXT NOT NULL REFERENCES users(id), created_at TEXT NOT NULL, CHECK(start_date<=end_date), UNIQUE(doctor_user_id,start_date,end_date));
 CREATE INDEX doctor_leave_dates ON doctor_leave(doctor_user_id,start_date,end_date);
 PRAGMA user_version=11; COMMIT;`);
+}
+
+function migrateAppointmentPatientName(db: DatabaseSync) {
+  db.exec(`BEGIN IMMEDIATE;
+ALTER TABLE appointment_context ADD COLUMN patient_name TEXT NOT NULL DEFAULT '';
+PRAGMA user_version=12; COMMIT;`);
 }

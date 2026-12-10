@@ -197,7 +197,7 @@ export async function saveProfile(
   });
 }
 const select =
-  "SELECT e.*,u.full_name patient_name,c.name clinic_name,c.address clinic_address,c.phone clinic_phone,d.full_name doctor_name,t.token_code,a.scheduled_at appointment_at FROM encounters e JOIN users u ON u.id=e.patient_id JOIN clinics c ON c.id=e.clinic_id JOIN users d ON d.id=e.doctor_id LEFT JOIN tokens t ON t.id=e.token_id LEFT JOIN appointments a ON a.id=e.appointment_id";
+  "SELECT e.*,COALESCE(NULLIF(TRIM(ctx.patient_name),''),u.full_name) patient_name,c.name clinic_name,c.address clinic_address,c.phone clinic_phone,d.full_name doctor_name,t.token_code,a.scheduled_at appointment_at FROM encounters e JOIN users u ON u.id=e.patient_id JOIN clinics c ON c.id=e.clinic_id JOIN users d ON d.id=e.doctor_id LEFT JOIN tokens t ON t.id=e.token_id LEFT JOIN appointments a ON a.id=e.appointment_id LEFT JOIN appointment_context ctx ON ctx.appointment_id=e.appointment_id";
 function mapVisitRow(
   e: Row,
   p: Row | undefined,
@@ -363,6 +363,7 @@ export async function startVisit(
       clinicId: z.string().min(1).max(100),
       appointmentId: z.string().min(1).max(100).optional(),
       tokenId: z.string().min(1).max(100).optional(),
+      reasonForVisit: z.string().trim().max(2000).optional(),
     })
     .strict()
     .parse(input);
@@ -381,7 +382,12 @@ export async function startVisit(
         c.clinicId,
       );
       if (!appointment) throw new ApiError(404, "APPOINTMENT_NOT_FOUND", "Appointment not found.");
-      reason = str(appointment, "reason");
+      const ctx = await one<{ patient_notes: string }>(
+        db,
+        "SELECT patient_notes FROM appointment_context WHERE appointment_id=?",
+        c.appointmentId,
+      );
+      reason = str(appointment, "reason") || ctx?.patient_notes || c.reasonForVisit || "";
     }
     if (c.tokenId)
       token = await one<Row>(
@@ -479,7 +485,7 @@ export async function startVisit(
         token ? str(token, "id") : null,
         token ? str(token, "queue_id") : null,
         stamp,
-        reason || (token ? str(token, "reason_for_visit") : ""),
+        reason || c.reasonForVisit || (token ? str(token, "reason_for_visit") : ""),
         stamp,
         stamp,
       );
@@ -529,10 +535,17 @@ export async function saveVisit(db: Database, id: string, input: unknown, comple
           stamp,
         );
     }
-    if (complete && e["appointment_id"])
+    if (complete && e["appointment_id"]) {
       await db
         .prepare("UPDATE appointments SET status='completed',updated_at=? WHERE id=?")
         .run(stamp, str(e, "appointment_id"));
+      if (!e["token_id"])
+        await db
+          .prepare(
+            "UPDATE tokens SET status='completed',completed_at=COALESCE(completed_at,?),updated_at=? WHERE appointment_id=? AND status<>'completed'",
+          )
+          .run(stamp, stamp, str(e, "appointment_id"));
+    }
     await db
       .prepare(
         "UPDATE encounters SET reason_for_visit=?,chief_complaint=?,history_notes=?,examination_notes=?,diagnosis=?,release_diagnosis=?,treatment_plan=?,follow_up_instructions=?,follow_up_date=?,private_notes=?,patient_summary=?,status=?,completed_at=?,updated_at=? WHERE id=?",

@@ -1222,15 +1222,6 @@ export function PatientDashboardView() {
                 let apptId = pendingUploadAppointmentId;
                 let tokenCode = pendingTokenCode;
                 if (!apptId) {
-                  await api("/patient/profile", {
-                    method: "PUT",
-                    body: {
-                      fullName: nameCheck.value,
-                      phone: patient.data.phone,
-                      dateOfBirth: patient.data.dateOfBirth ?? null,
-                      gender: patient.data.gender || "",
-                    },
-                  });
                   const booked = await api<{ id: string; token: { id: string; tokenCode: string } }>(
                     "/patient/appointments",
                     {
@@ -1238,6 +1229,7 @@ export function PatientDashboardView() {
                       body: {
                         clinicId: selectedClinicId,
                         scheduledAt,
+                        patientName: nameCheck.value,
                         reason: "",
                         patientNotes: notes,
                       },
