@@ -354,11 +354,8 @@ export function workflowRoutes(db: Database, notify: Notify) {
     for (const a of appts) {
       const u = userMap.get(a.patient_id);
       if (!u) continue;
-      const ownerNorm = u.full_name.trim().replace(/\s+/g, " ").toLowerCase();
-      const rawBooked = a.booked_name.trim().replace(/\s+/g, " ");
-      const isOwner = !rawBooked || rawBooked.toLowerCase() === ownerNorm;
-      const displayName = isOwner ? u.full_name : rawBooked;
-      const b = ensureBucket(u, displayName, isOwner);
+      const displayName = u.full_name;
+      const b = ensureBucket(u, displayName, true);
       const enc = encounterByAppointment.get(a.id);
       const meds = enc ? (medsByEncounter.get(enc.id) ?? []) : [];
       b.appointments.push({

@@ -246,6 +246,9 @@ export function finalRoutes(db: Database, notify: Notify, recoveryOtp: RecoveryO
         )
         .run(id, c.status, stamp());
       await audit(db, u.id, "appointment." + c.status, "appointment", id, a.clinic_id);
+      if (c.scheduledAt !== a.scheduled_at) {
+        await audit(db, u.id, "appointment.rescheduled", "appointment", id, a.clinic_id, c.scheduledAt);
+      }
       await notification(
         db,
         a.patient_id,

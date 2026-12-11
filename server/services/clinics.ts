@@ -324,12 +324,7 @@ export async function createAppointment(
     );
     if (!patientUser)
       throw new ApiError(400, "INVALID_PATIENT", "Choose a patient account.");
-    const cleanBookedName = (c.patientName ?? "").trim().replace(/\s+/g, " ");
-    const accountName = patientUser.full_name.trim().replace(/\s+/g, " ");
-    const storedPatientName =
-      cleanBookedName && cleanBookedName.toLowerCase() !== accountName.toLowerCase()
-        ? cleanBookedName
-        : "";
+    const storedPatientName = "";
     const id = randomUUID(),
       stamp = new Date().toISOString();
     // Appointment wall times are clinic-local (Asia/Karachi), matching queue dates.

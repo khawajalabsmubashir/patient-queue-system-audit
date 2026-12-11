@@ -21,11 +21,6 @@ import {
   isUpcomingActiveAppointment,
   sortPatientAppointments,
 } from "@/domain/date-format";
-import {
-  MAX_FULL_NAME_LENGTH,
-  MIN_FULL_NAME_LENGTH,
-  validatePersonName,
-} from "@/domain/input-validation";
 import { ageOnDate } from "@/domain/patient-demographics";
 import { usePatientToday } from "@/hooks/use-patient-today";
 import { useAuth } from "@/providers/auth-provider";
@@ -89,7 +84,6 @@ export function PatientDashboardView() {
       new URLSearchParams(window.location.search).get("book") === "1",
   );
   const [clinicId, setClinicId] = useState(selected === "all" ? "" : selected);
-  const [fullName, setFullName] = useState("");
   const [ageValue, setAgeValue] = useState("");
   const [notes, setNotes] = useState("");
   const [files, setFiles] = useState<SelectedAttachment[]>([]);
@@ -163,7 +157,6 @@ export function PatientDashboardView() {
   // Hydrate patient fields whenever booking modal opens or patient profile finishes loading
   useEffect(() => {
     if (!booking || !patient.data) return;
-    setFullName((prev) => prev || patient.data!.fullName || "");
     const calc = ageOnDate(patient.data.dateOfBirth ?? null, today);
     if (calc !== null && calc > 0) setAgeValue((a) => a || String(calc));
   }, [booking, patient.data, today]);
@@ -220,7 +213,6 @@ export function PatientDashboardView() {
   const openBookingModal = () => {
     const p = patient.data;
     const calcAge = ageOnDate(p?.dateOfBirth ?? null, today);
-    setFullName(p?.fullName ?? profile?.fullName ?? "");
     setAgeValue(calcAge !== null && calcAge > 0 ? String(calcAge) : "");
     setClinicId(effectiveClinicId);
     setNotes("");
@@ -250,7 +242,6 @@ export function PatientDashboardView() {
     setNotes("");
     setFiles([]);
     setError("");
-    setFullName("");
     setAgeValue("");
     setBooking(false);
   };
@@ -298,9 +289,8 @@ export function PatientDashboardView() {
     notes.trim() ||
       files.length > 0 ||
       (patient.data &&
-        ((fullName.trim() && fullName.trim() !== patient.data.fullName.trim()) ||
-          (ageValue.trim() &&
-            ageValue.trim() !== (initialAge !== null ? String(initialAge) : "")))),
+        ageValue.trim() &&
+        ageValue.trim() !== (initialAge !== null && initialAge > 0 ? String(initialAge) : "")),
   );
 
   const sortedAppointments = sortPatientAppointments(appts.data ?? [], today);
@@ -1190,14 +1180,6 @@ export function PatientDashboardView() {
             onSubmit={(e) => {
               e.preventDefault();
               const f = new FormData(e.currentTarget);
-              const nameCheck = validatePersonName(
-                fullName || String(f.get("fullName") ?? ""),
-                "Full name",
-              );
-              if (!nameCheck.ok) {
-                setError(nameCheck.error);
-                return;
-              }
               const rawAge = (ageValue || String(f.get("age") ?? "")).trim();
               const parsedAge = Number(rawAge);
               if (!rawAge || !Number.isInteger(parsedAge) || parsedAge < 0 || parsedAge > 120) {
@@ -1229,7 +1211,6 @@ export function PatientDashboardView() {
                       body: {
                         clinicId: selectedClinicId,
                         scheduledAt,
-                        patientName: nameCheck.value,
                         patientAge: parsedAge,
                         reason: "",
                         patientNotes: notes,
@@ -1269,18 +1250,6 @@ export function PatientDashboardView() {
               <ClinicalLoading error={patient.error} retry={patient.reload} />
             ) : (
               <>
-                <Field
-                  label="Full Name *"
-                  name="fullName"
-                  required
-                  minLength={MIN_FULL_NAME_LENGTH}
-                  maxLength={MAX_FULL_NAME_LENGTH}
-                  autoComplete="name"
-                  placeholder="Enter patient full name"
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                />
-
                 <Field
                   label="Age (Years) *"
                   name="age"

@@ -55,9 +55,14 @@ export async function reportRows(
 ) {
   const args = clinicId ? [clinicId] : [],
     filter = clinicId ? " WHERE clinic_id=?" : "";
-  const [clinics, appointments, visits, tokens, invoices, payments, documents, followups] =
+  const [clinics, appointments, visits, tokens, invoices, payments, documents, followups, reschedules] =
     await Promise.all([
-      many<DataRow>(db, "SELECT id,name FROM clinics" + (clinicId ? " WHERE id=?" : ""), ...args),
+      many<DataRow>(
+        db,
+        "SELECT id,name,COALESCE(consultation_fee,0) consultation_fee FROM clinics" +
+          (clinicId ? " WHERE id=?" : ""),
+        ...args,
+      ),
       many<DataRow>(
         db,
         `SELECT a.id,a.clinic_id,a.patient_id,u.full_name patient_name,a.scheduled_at,CASE WHEN a.status='completed' THEN 'completed' ELSE COALESCE(w.status,a.status) END status,a.reason FROM appointments a JOIN users u ON u.id=a.patient_id LEFT JOIN appointment_workflow w ON w.appointment_id=a.id${clinicId ? " WHERE a.clinic_id=?" : ""}`,
@@ -98,7 +103,16 @@ export async function reportRows(
           (clinicId ? " AND e.clinic_id=?" : ""),
         ...args,
       ),
+      many<DataRow>(
+        db,
+        "SELECT id,clinic_id,created_at FROM audit_logs WHERE action='appointment.rescheduled'" +
+          (clinicId ? " AND clinic_id=?" : ""),
+        ...args,
+      ),
     ]);
+  const feeByClinic = new Map<string, number>(
+    clinics.map((c) => [String(c.id), Number(c.consultation_fee ?? 0)]),
+  );
   const day = (x: unknown) =>
     x instanceof Date || (/[TZ]/.test(String(x)) && String(x).includes("Z"))
       ? new Intl.DateTimeFormat("en-CA", {
@@ -111,16 +125,22 @@ export async function reportRows(
   const inRange = (x: unknown) => day(x) >= from && day(x) <= to;
   const a = appointments.filter((x) => inRange(x.scheduled_at) && (!status || x.status === status));
   const v = visits.filter((x) => inRange(x.visit_at) && (!status || x.status === status));
+  const completedVisits = v.filter((x) => x.status === "completed");
   const p = payments.filter((x) => inRange(x.paid_at));
   const i = invoices.filter((x) => inRange(x.created_at) && (!status || x.status === status));
+  const r = reschedules.filter((x) => inRange(x.created_at));
   const summary = (id?: string) => {
     const scoped = (rows: DataRow[]) => (id ? rows.filter((x) => x.clinic_id === id) : rows);
     const t = scoped(tokens),
       vs = scoped(v),
+      cvs = scoped(completedVisits),
       ps = scoped(p),
       aps = scoped(a),
-      is = scoped(invoices);
+      is = scoped(invoices),
+      rs = scoped(r);
     const waited = t.filter((x) => x.called_at && inRange(x.called_at));
+    const feeRevenue = cvs.reduce((s, x) => s + (feeByClinic.get(String(x.clinic_id)) ?? 0), 0);
+    const paymentRevenue = ps.reduce((s, x) => s + Number(x.amount), 0);
     return {
       patients: new Set([
         ...vs.map((x) => x.patient_id),
@@ -129,9 +149,10 @@ export async function reportRows(
       appointments: aps.length,
       waiting: t.filter((x) => x.status === "waiting" && day(x.joined_at) === clinicDayKey())
         .length,
-      completed: vs.filter((x) => x.status === "completed").length,
+      completed: cvs.length,
+      rescheduled: rs.length,
       cancelled: aps.filter((x) => ["cancelled", "no_show"].includes(x.status)).length,
-      revenue: ps.reduce((s, x) => s + Number(x.amount), 0),
+      revenue: Math.max(feeRevenue, paymentRevenue),
       outstanding: is
         .filter((x) => !["draft", "void"].includes(x.status))
         .reduce((s, x) => s + Number(x.balance), 0),
@@ -151,14 +172,24 @@ export async function reportRows(
   };
   const trend = new Map<
     string,
-    { date: string; visits: number; revenue: number; wait: number; count: number }
+    { date: string; visits: number; rescheduled: number; feeRevenue: number; paymentRevenue: number; wait: number; count: number }
   >();
   function point(d: string) {
-    if (!trend.has(d)) trend.set(d, { date: d, visits: 0, revenue: 0, wait: 0, count: 0 });
+    if (!trend.has(d))
+      trend.set(d, { date: d, visits: 0, rescheduled: 0, feeRevenue: 0, paymentRevenue: 0, wait: 0, count: 0 });
     return trend.get(d)!;
   }
-  v.forEach((x) => point(day(x.visit_at)).visits++);
-  p.forEach((x) => (point(day(x.paid_at)).revenue += Number(x.amount)));
+  completedVisits.forEach((x) => {
+    const pt = point(day(x.visit_at));
+    pt.visits++;
+    pt.feeRevenue += feeByClinic.get(String(x.clinic_id)) ?? 0;
+  });
+  r.forEach((x) => {
+    point(day(x.created_at)).rescheduled++;
+  });
+  p.forEach((x) => {
+    point(day(x.paid_at)).paymentRevenue += Number(x.amount);
+  });
   tokens
     .filter((x) => x.called_at && inRange(x.called_at))
     .forEach((x) => {
@@ -173,7 +204,13 @@ export async function reportRows(
     clinics: clinics.map((c) => ({ ...c, ...summary(c.id) })),
     trend: [...trend.values()]
       .sort((a, b) => a.date.localeCompare(b.date))
-      .map((x) => ({ ...x, averageWait: x.count ? Math.round(x.wait / x.count) : 0 })),
+      .map((x) => ({
+        date: x.date,
+        visits: x.visits,
+        rescheduled: x.rescheduled,
+        revenue: Math.max(x.feeRevenue, x.paymentRevenue),
+        averageWait: x.count ? Math.round(x.wait / x.count) : 0,
+      })),
     statuses: Object.entries(
       a.reduce(
         (s, x) => {

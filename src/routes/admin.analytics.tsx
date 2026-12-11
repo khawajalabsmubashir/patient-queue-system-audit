@@ -1,12 +1,13 @@
 import { useMemo, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { AlertTriangle, Calendar, Receipt, X } from "lucide-react";
+import { AlertTriangle, Calendar, X } from "lucide-react";
 import {
   Area,
   AreaChart,
   Bar,
   BarChart,
   CartesianGrid,
+  Legend,
   Line,
   LineChart,
   ResponsiveContainer,
@@ -31,6 +32,7 @@ type ClinicMetric = {
   appointments: number;
   waiting: number;
   completed: number;
+  rescheduled?: number;
   cancelled: number;
   revenue: number;
   outstanding: number;
@@ -44,12 +46,19 @@ type AnalyticsReport = {
     appointments: number;
     waiting: number;
     completed: number;
+    rescheduled?: number;
     cancelled: number;
     revenue: number;
     outstanding: number;
   };
   clinics: ClinicMetric[];
-  trend: { date: string; visits: number; revenue: number; averageWait: number }[];
+  trend: {
+    date: string;
+    visits: number;
+    rescheduled?: number;
+    revenue: number;
+    averageWait: number;
+  }[];
   appointments: { scheduled_at: string; status: string; clinic_id: string }[];
 };
 
@@ -59,16 +68,22 @@ type ExpensesResponse = {
 };
 
 const CAPSULE_COLORS = ["bg-amber-600", "bg-indigo-600", "bg-teal-600", "bg-purple-600"];
+const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const;
 
-function recentMonths(): { value: string; label: string }[] {
+function recentMonths(): { value: string; label: string; shortLabel: string }[] {
   const now = new Date();
-  const list: { value: string; label: string }[] = [];
+  const list: { value: string; label: string; shortLabel: string }[] = [];
   for (let i = 0; i < 6; i++) {
     const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
     const y = d.getFullYear();
     const m = String(d.getMonth() + 1).padStart(2, "0");
     const label = d.toLocaleDateString("en-US", { month: "long", year: "numeric" });
-    list.push({ value: `${y}-${m}`, label: i === 0 ? `${label} (Current)` : label });
+    const shortLabel = d.toLocaleDateString("en-US", { month: "short" });
+    list.push({
+      value: `${y}-${m}`,
+      label: i === 0 ? `${label} (Current)` : label,
+      shortLabel: i === 0 ? `${shortLabel} (Est)` : shortLabel,
+    });
   }
   return list;
 }
@@ -84,16 +99,41 @@ function monthBounds(ym: string): { from: string; to: string } {
   };
 }
 
+function weekBucketIndex(dateStr: string): number {
+  const dayNum = Number(dateStr.slice(8, 10)) || 1;
+  return Math.min(3, Math.floor((dayNum - 1) / 7));
+}
+
+function weekdayShort(dateStr: string): string {
+  const d = new Date(`${dateStr.slice(0, 10)}T12:00:00Z`);
+  return d.toLocaleDateString("en-US", { weekday: "short", timeZone: "Asia/Karachi" });
+}
+
 function PracticeAnalytics() {
   const months = useMemo(() => recentMonths(), []);
   const [selectedMonth, setSelectedMonth] = useState(months[0]?.value ?? "2026-12");
   const [trendsWeek, setTrendsWeek] = useState("all");
-  const [flowWeek, setFlowWeek] = useState("all");
+  const [flowWeek, setFlowWeek] = useState("w4");
 
   const { from, to } = monthBounds(selectedMonth);
   const reportRemote = useClinicalData<AnalyticsReport>(
     `/admin/analytics?clinicId=all&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}&status=`,
   );
+
+  // Independent 6-month window (past 5 months + current month) for Revenue Growth (PKR)
+  const sixMonthRange = useMemo(() => {
+    const oldest = months[months.length - 1]?.value ?? selectedMonth;
+    const newest = months[0]?.value ?? selectedMonth;
+    return {
+      from: monthBounds(oldest).from,
+      to: monthBounds(newest).to,
+    };
+  }, [months, selectedMonth]);
+
+  const sixMonthRemote = useClinicalData<AnalyticsReport>(
+    `/admin/analytics?clinicId=all&from=${encodeURIComponent(sixMonthRange.from)}&to=${encodeURIComponent(sixMonthRange.to)}&status=`,
+  );
+
   const clinicsRemote = useClinicalData<ManagedClinic[]>("/admin/clinics");
   const expensesRemote = useClinicalData<ExpensesResponse>(
     `/admin/expenses?month=${encodeURIComponent(selectedMonth)}`,
@@ -161,53 +201,82 @@ function PracticeAnalytics() {
     };
   }, [clinicRows, report?.appointments]);
 
-  // Weekly buckets for charts from real trend data
-  const weeklyTrendSeries = useMemo(() => {
-    const buckets = [
-      { label: "Week 1", completed: 0, scheduled: 0, revenue: 0 },
-      { label: "Week 2", completed: 0, scheduled: 0, revenue: 0 },
-      { label: "Week 3", completed: 0, scheduled: 0, revenue: 0 },
-      { label: "Week 4", completed: 0, scheduled: 0, revenue: 0 },
-    ];
-    for (const pt of report?.trend ?? []) {
-      const dayNum = Number(pt.date.slice(8, 10)) || 1;
-      const idx = Math.min(3, Math.floor((dayNum - 1) / 7));
-      const b = buckets[idx];
-      if (b) {
-        b.completed += pt.visits;
-        b.revenue += pt.revenue;
+  // Monthly Appointment Trends: Completed vs Rescheduled
+  // All Weeks => 4 weekly dots; Week 1..4 => Mon..Sun daily dots for selected week
+  const appointmentTrendSeries = useMemo(() => {
+    const trendPoints = report?.trend ?? [];
+    if (trendsWeek === "all") {
+      const buckets = [
+        { label: "Week 1", completed: 0, rescheduled: 0 },
+        { label: "Week 2", completed: 0, rescheduled: 0 },
+        { label: "Week 3", completed: 0, rescheduled: 0 },
+        { label: "Week 4", completed: 0, rescheduled: 0 },
+      ];
+      for (const pt of trendPoints) {
+        const idx = weekBucketIndex(pt.date);
+        const b = buckets[idx];
+        if (b) {
+          b.completed += pt.visits;
+          b.rescheduled += pt.rescheduled ?? 0;
+        }
       }
+      return buckets;
     }
-    for (const apt of report?.appointments ?? []) {
-      const dayNum = Number(String(apt.scheduled_at).slice(8, 10)) || 1;
-      const idx = Math.min(3, Math.floor((dayNum - 1) / 7));
-      const b = buckets[idx];
-      if (b && (apt.status === "scheduled" || apt.status === "confirmed")) {
-        b.scheduled += 1;
-      }
-    }
-    if (trendsWeek !== "all") {
-      const idx = Number(trendsWeek.replace("w", "")) - 1;
-      const chosen = buckets[idx];
-      return chosen ? [chosen] : buckets;
-    }
-    return buckets;
-  }, [report?.trend, report?.appointments, trendsWeek]);
 
+    const targetWeekIdx = Number(trendsWeek.replace("w", "")) - 1;
+    const dayMap = new Map<string, { completed: number; rescheduled: number }>(
+      WEEKDAYS.map((d) => [d, { completed: 0, rescheduled: 0 }]),
+    );
+    for (const pt of trendPoints) {
+      if (weekBucketIndex(pt.date) !== targetWeekIdx) continue;
+      const dayName = weekdayShort(pt.date);
+      const entry = dayMap.get(dayName);
+      if (entry) {
+        entry.completed += pt.visits;
+        entry.rescheduled += pt.rescheduled ?? 0;
+      }
+    }
+    return WEEKDAYS.map((day) => ({
+      label: day,
+      completed: dayMap.get(day)?.completed ?? 0,
+      rescheduled: dayMap.get(day)?.rescheduled ?? 0,
+    }));
+  }, [report?.trend, trendsWeek]);
+
+  // Independent 6-Month Revenue Growth (PKR): past 5 months + current month (Est)
+  const { revenueGrowthSeries, revenueTicks } = useMemo(() => {
+    const chronologicalMonths = [...months].reverse();
+    const byMonth = new Map<string, number>(chronologicalMonths.map((m) => [m.value, 0]));
+    for (const pt of sixMonthRemote.data?.trend ?? []) {
+      const ym = pt.date.slice(0, 7);
+      if (byMonth.has(ym)) {
+        byMonth.set(ym, (byMonth.get(ym) ?? 0) + pt.revenue);
+      }
+    }
+    const series = chronologicalMonths.map((m) => ({
+      month: m.shortLabel,
+      revenue: byMonth.get(m.value) ?? 0,
+    }));
+    const maxVal = Math.max(...series.map((s) => s.revenue), 0);
+    const step = 50_000;
+    const topTick = Math.max(150_000, Math.ceil(maxVal / step) * step);
+    const ticks: number[] = [];
+    for (let v = 0; v <= topTick; v += step) ticks.push(v);
+    return { revenueGrowthSeries: series, revenueTicks: ticks };
+  }, [months, sixMonthRemote.data?.trend]);
+
+  // Weekly Patient Flow (Mon..Sun for selected week of selectedMonth)
   const dailyFlowSeries = useMemo(() => {
-    const dayNames = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-    const counts = new Map<string, number>(dayNames.map((d) => [d, 0]));
+    const counts = new Map<string, number>(WEEKDAYS.map((d) => [d, 0]));
+    const targetIdx = Number(flowWeek.replace("w", "")) - 1;
     for (const pt of report?.trend ?? []) {
-      const dayNum = Number(pt.date.slice(8, 10)) || 1;
-      const bucketIdx = Math.min(3, Math.floor((dayNum - 1) / 7));
-      if (flowWeek !== "all" && `w${bucketIdx + 1}` !== flowWeek) continue;
-      const d = new Date(`${pt.date}T12:00:00Z`);
-      const name = d.toLocaleDateString("en-US", { weekday: "short", timeZone: "Asia/Karachi" });
+      if (weekBucketIndex(pt.date) !== targetIdx) continue;
+      const name = weekdayShort(pt.date);
       if (counts.has(name)) {
         counts.set(name, (counts.get(name) ?? 0) + pt.visits);
       }
     }
-    return dayNames.map((day) => ({ day, patients: counts.get(day) ?? 0 }));
+    return WEEKDAYS.map((day) => ({ day, patients: counts.get(day) ?? 0 }));
   }, [report?.trend, flowWeek]);
 
   const openExpenseModal = () => {
@@ -264,29 +333,20 @@ function PracticeAnalytics() {
             Monthly clinical throughput, PKR revenue growth, and clinic profitability.
           </p>
         </div>
-        <div className="flex flex-row items-center gap-2.5 shrink-0">
-          <div className="flex items-center gap-2 bg-white border border-slate-200 rounded-xl px-3 py-2 shadow-xs">
-            <Calendar className="w-4 h-4 text-slate-400 shrink-0" />
-            <select
-              value={selectedMonth}
-              onChange={(e) => setSelectedMonth(e.target.value)}
-              className="text-xs sm:text-sm font-medium text-slate-700 bg-transparent focus:outline-none"
-            >
-              {months.map((m) => (
-                <option key={m.value} value={m.value}>
-                  {m.label}
-                </option>
-              ))}
-            </select>
-          </div>
-          <button
-            type="button"
-            onClick={openExpenseModal}
-            className="inline-flex items-center gap-1.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold px-3.5 py-2.5 rounded-xl transition shadow-xs whitespace-nowrap"
+        <div className="flex items-center gap-2 bg-white border border-slate-200 rounded-xl px-3 py-2 shadow-xs w-fit shrink-0">
+          <Calendar className="w-4 h-4 text-slate-400 shrink-0" />
+          <select
+            value={selectedMonth}
+            onChange={(e) => setSelectedMonth(e.target.value)}
+            aria-label="Select month"
+            className="text-xs sm:text-sm font-medium text-slate-700 bg-transparent focus:outline-none"
           >
-            <Receipt className="w-3.5 h-3.5 shrink-0" />
-            <span>Configure Clinic Expenses</span>
-          </button>
+            {months.map((m) => (
+              <option key={m.value} value={m.value}>
+                {m.label}
+              </option>
+            ))}
+          </select>
         </div>
       </div>
 
@@ -338,7 +398,7 @@ function PracticeAnalytics() {
         </div>
       </div>
 
-      {/* Middle Row: Charts */}
+      {/* Middle Row: Monthly Appointment Trends & Independent 6-Month Revenue Growth */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         <div className="lg:col-span-6 bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs">
           <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
@@ -346,12 +406,15 @@ function PracticeAnalytics() {
               <h3 className="font-semibold text-slate-900 text-base">
                 Monthly Appointment Trends
               </h3>
-              <p className="text-[11px] text-slate-400">Completed vs scheduled visits</p>
+              <p className="text-[11px] text-slate-400">
+                Completed vs rescheduled appointments ({activeMonthLabel})
+              </p>
             </div>
             <select
               value={trendsWeek}
               onChange={(e) => setTrendsWeek(e.target.value)}
-              className="text-xs font-semibold bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1 text-slate-700 focus:outline-none focus:border-teal-500"
+              aria-label="Select week for appointment trends"
+              className="text-xs font-semibold bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-700 focus:outline-none focus:border-teal-500"
             >
               <option value="all">All Weeks</option>
               <option value="w1">Week 1</option>
@@ -360,26 +423,43 @@ function PracticeAnalytics() {
               <option value="w4">Week 4</option>
             </select>
           </div>
-          <div className="h-48 w-full">
+          <div className="h-52 w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={weeklyTrendSeries}>
+              <LineChart
+                data={appointmentTrendSeries}
+                margin={{ top: 10, right: 16, left: -12, bottom: 4 }}
+              >
                 <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
-                <XAxis dataKey="label" tick={{ fontSize: 11, fill: "#94a3b8" }} />
-                <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: "#94a3b8" }} />
+                <XAxis
+                  dataKey="label"
+                  interval={0}
+                  tick={{ fontSize: 11, fill: "#64748b" }}
+                  tickMargin={8}
+                />
+                <YAxis
+                  allowDecimals={false}
+                  tick={{ fontSize: 11, fill: "#64748b" }}
+                  width={36}
+                />
                 <Tooltip />
+                <Legend wrapperStyle={{ fontSize: 11, paddingTop: 6 }} />
                 <Line
                   type="monotone"
                   dataKey="completed"
                   name="Completed"
-                  stroke="#4f46e5"
+                  stroke="#0f766e"
                   strokeWidth={2.5}
+                  dot={{ r: 4, fill: "#0f766e", strokeWidth: 2, stroke: "#ffffff" }}
+                  activeDot={{ r: 6 }}
                 />
                 <Line
                   type="monotone"
-                  dataKey="scheduled"
-                  name="Scheduled"
+                  dataKey="rescheduled"
+                  name="Rescheduled"
                   stroke="#f59e0b"
                   strokeWidth={2.5}
+                  dot={{ r: 4, fill: "#f59e0b", strokeWidth: 2, stroke: "#ffffff" }}
+                  activeDot={{ r: 6 }}
                 />
               </LineChart>
             </ResponsiveContainer>
@@ -390,18 +470,43 @@ function PracticeAnalytics() {
           <div className="flex items-center justify-between gap-2 mb-3">
             <div>
               <h3 className="font-semibold text-slate-900 text-base">Revenue Growth (PKR)</h3>
-              <p className="text-[11px] text-slate-400">Weekly clinic income breakdown</p>
+              <p className="text-[11px] text-slate-400">
+                Past 5 months &amp; current month (Est)
+              </p>
             </div>
-            <span className="text-xs font-medium text-slate-400">{activeMonthLabel}</span>
+            <span className="text-[11px] font-semibold text-teal-700 bg-teal-50 px-2.5 py-1 rounded-lg">
+              6-Month Trend
+            </span>
           </div>
-          <div className="h-48 w-full">
+          <div className="h-52 w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={weeklyTrendSeries}>
+              <BarChart
+                data={revenueGrowthSeries}
+                margin={{ top: 10, right: 16, left: 4, bottom: 4 }}
+                barCategoryGap="24%"
+              >
                 <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
-                <XAxis dataKey="label" tick={{ fontSize: 11, fill: "#94a3b8" }} />
-                <YAxis tick={{ fontSize: 11, fill: "#94a3b8" }} />
+                <XAxis
+                  dataKey="month"
+                  interval={0}
+                  tick={{ fontSize: 11, fill: "#64748b" }}
+                  tickMargin={8}
+                />
+                <YAxis
+                  ticks={revenueTicks}
+                  domain={[0, revenueTicks[revenueTicks.length - 1] ?? 150_000]}
+                  tickFormatter={(v: number) => `${Math.round(v / 1000)}k`}
+                  tick={{ fontSize: 11, fill: "#64748b" }}
+                  width={44}
+                />
                 <Tooltip formatter={(val: number) => `PKR ${val.toLocaleString()}`} />
-                <Bar dataKey="revenue" name="Revenue (PKR)" fill="#4f46e5" radius={[6, 6, 0, 0]} />
+                <Bar
+                  dataKey="revenue"
+                  name="Revenue (PKR)"
+                  fill="#4f46e5"
+                  radius={[6, 6, 0, 0]}
+                  maxBarSize={40}
+                />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -452,26 +557,40 @@ function PracticeAnalytics() {
           <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
             <div>
               <h3 className="font-semibold text-slate-900 text-base">Weekly Patient Flow</h3>
-              <p className="text-[11px] text-slate-400">Hover any day for exact patient count</p>
+              <p className="text-[11px] text-slate-400">
+                Completed consultations by day ({activeMonthLabel})
+              </p>
             </div>
             <select
               value={flowWeek}
               onChange={(e) => setFlowWeek(e.target.value)}
-              className="text-xs font-semibold bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1 text-slate-700 focus:outline-none focus:border-teal-500"
+              aria-label="Select week for patient flow"
+              className="text-xs font-semibold bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-700 focus:outline-none focus:border-teal-500"
             >
-              <option value="all">Full Month</option>
-              <option value="w4">Week 4</option>
-              <option value="w3">Week 3</option>
-              <option value="w2">Week 2</option>
-              <option value="w1">Week 1</option>
+              <option value="w4">Current Week (Week 4)</option>
+              <option value="w3">Previous Week (Week 3)</option>
+              <option value="w2">2 Weeks Ago (Week 2)</option>
+              <option value="w1">3 Weeks Ago (Week 1)</option>
             </select>
           </div>
           <div className="h-44 w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={dailyFlowSeries}>
+              <AreaChart
+                data={dailyFlowSeries}
+                margin={{ top: 10, right: 16, left: -12, bottom: 4 }}
+              >
                 <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
-                <XAxis dataKey="day" tick={{ fontSize: 11, fill: "#94a3b8" }} />
-                <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: "#94a3b8" }} />
+                <XAxis
+                  dataKey="day"
+                  interval={0}
+                  tick={{ fontSize: 11, fill: "#64748b" }}
+                  tickMargin={8}
+                />
+                <YAxis
+                  allowDecimals={false}
+                  tick={{ fontSize: 11, fill: "#64748b" }}
+                  width={36}
+                />
                 <Tooltip />
                 <Area
                   type="monotone"
@@ -594,7 +713,7 @@ function PracticeAnalytics() {
         </div>
       </div>
 
-      {/* Configure Monthly Clinic Expenses Modal */}
+      {/* Update Monthly Clinic Expenses Modal */}
       {expenseModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
           <div className="bg-white rounded-2xl max-w-lg w-full shadow-xl border border-slate-200 overflow-hidden">
@@ -654,7 +773,7 @@ function PracticeAnalytics() {
                 <button
                   type="submit"
                   disabled={savingExpenses}
-                  className="px-4 py-2 text-xs font-semibold text-white bg-teal-600 hover:bg-teal-700 disabled:opacity-50 rounded-xl shadow-xs transition"
+                  className="px-5 py-2 bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white text-xs font-semibold rounded-xl shadow-xs transition"
                 >
                   {savingExpenses ? "Saving…" : "Save Expenses"}
                 </button>
