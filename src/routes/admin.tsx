@@ -66,7 +66,7 @@ function MedFlowBrand() {
       </div>
       <div className="min-w-0">
         <span className="block min-w-0 truncate text-base font-bold leading-tight tracking-tight text-foreground">
-          MedFlow
+          Neuro Spine Care Center
         </span>
         <span className="hidden text-xs font-medium text-muted-foreground sm:block">
           Clinical Workspace
@@ -267,7 +267,7 @@ function DoctorShell() {
       <AlertDialog open={confirmLogout} onOpenChange={setConfirmLogout}>
         <AlertDialogContent className="w-[calc(100%-2rem)] max-w-md rounded-2xl">
           <AlertDialogHeader>
-            <AlertDialogTitle>Sign out of MedFlow?</AlertDialogTitle>
+            <AlertDialogTitle>Sign out of Neuro Spine Care Center?</AlertDialogTitle>
             <AlertDialogDescription>
               Any unsaved changes in an open form will be lost. You will need to sign in again to
               access the clinical workspace.

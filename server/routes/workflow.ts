@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { atomic, one, many, type Database, type UserRow } from "../db/database.ts";
 import { requireRole, ApiError } from "../middleware/auth.ts";
 import { audit, authorizeClinic, idValue } from "../services/operations.ts";
-import { listClinics, appointments } from "../services/clinics.ts";
+import { listClinics, appointments, pruneStaleUnrespondedAppointments } from "../services/clinics.ts";
 import { clinicDayKey } from "../../src/domain/queue.js";
 import type { Notify } from "./queue.ts";
 const like = (s: string) => "%" + s.replace(/[!%_]/g, (x) => "!" + x) + "%";
@@ -178,12 +178,19 @@ export function workflowRoutes(db: Database, notify: Notify) {
     res.json({ success: true, data });
   });
   r.get("/admin/consultation-patients", admin, async (req, res) => {
+    await pruneStaleUnrespondedAppointments(db);
     const q = z
       .string()
       .max(120)
       .parse(req.query["q"] ?? "")
       .trim()
       .toLowerCase();
+    const targetAppointmentId = z
+      .string()
+      .max(100)
+      .parse(req.query["appointmentId"] ?? "")
+      .trim();
+    const today = clinicDayKey();
     const [users, appts, encounters, rxItems, tags, attachTitles, docTitles] = await Promise.all([
       many<{
         id: string;
@@ -297,6 +304,8 @@ export function workflowRoutes(db: Database, notify: Notify) {
       phone: string;
       clinicName: string | null;
       lastActivityAt: string | null;
+      hasTodayAppointment: boolean;
+      completedRxCount: number;
       conditions: { id: string; name: string }[];
       appointments: {
         id: string;
@@ -334,6 +343,8 @@ export function workflowRoutes(db: Database, notify: Notify) {
           phone: u.phone,
           clinicName: null,
           lastActivityAt: null,
+          hasTodayAppointment: false,
+          completedRxCount: 0,
           conditions: conds,
           appointments: [],
           searchTexts: [
@@ -373,8 +384,15 @@ export function workflowRoutes(db: Database, notify: Notify) {
         visitStatus: enc?.status ?? null,
         diagnosis: enc?.diagnosis ?? "",
       });
+      const isToday = a.scheduled_at.slice(0, 10) === today && a.status !== "cancelled";
+      const isTarget = Boolean(targetAppointmentId && a.id === targetAppointmentId);
+      if (isToday || isTarget) {
+        b.hasTodayAppointment = true;
+        b.clinicName = a.clinic_name;
+      }
       if (!b.clinicName) b.clinicName = a.clinic_name;
       if (!b.lastActivityAt || a.scheduled_at > b.lastActivityAt) b.lastActivityAt = a.scheduled_at;
+      if (enc?.status === "completed") b.completedRxCount += 1;
       b.searchTexts.push(
         a.clinic_name,
         a.reason,
@@ -400,6 +418,7 @@ export function workflowRoutes(db: Database, notify: Notify) {
         const b = ensureBucket(u, u.full_name, true);
         for (const enc of ownerUnlinked) {
           const meds = medsByEncounter.get(enc.id) ?? [];
+          if (enc.status === "completed") b.completedRxCount += 1;
           if (!b.clinicName) b.clinicName = enc.clinic_name;
           if (!b.lastActivityAt || enc.visit_at > b.lastActivityAt) b.lastActivityAt = enc.visit_at;
           b.searchTexts.push(
@@ -417,6 +436,7 @@ export function workflowRoutes(db: Database, notify: Notify) {
     }
 
     const result = Array.from(buckets.values())
+      .filter((b) => b.hasTodayAppointment)
       .filter((b) => !q || b.searchTexts.some((t) => t.toLowerCase().includes(q)))
       .sort((a, b) => {
         if (a.lastActivityAt && b.lastActivityAt) {
@@ -426,7 +446,7 @@ export function workflowRoutes(db: Database, notify: Notify) {
         else if (b.lastActivityAt) return 1;
         return a.displayName.localeCompare(b.displayName);
       })
-      .map(({ searchTexts: _s, ...rest }) => rest);
+      .map(({ searchTexts: _s, hasTodayAppointment: _t, ...rest }) => rest);
 
     res.json({ success: true, data: result });
   });

@@ -67,6 +67,7 @@ export type ConsultationPatientEntry = {
   phone: string;
   clinicName: string | null;
   lastActivityAt: string | null;
+  completedRxCount: number;
   conditions: Condition[];
   appointments: ConsultationAppointmentSummary[];
 };

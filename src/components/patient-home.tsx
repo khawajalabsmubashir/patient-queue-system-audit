@@ -33,7 +33,7 @@ import type { Appointment } from "@/types/local";
 interface DashboardFollowUp {
   id: string;
   clinic_id?: string;
-  follow_up_date: string;
+  follow_up_date: string | null;
   clinic_name: string;
   instructions: string;
   status: string;
@@ -341,10 +341,8 @@ export function PatientDashboardView() {
 
   const displayedItems = showAll ? filteredItems : filteredItems.slice(0, 2);
 
-  // Latest follow-up guidance across clinics
-  const followups = [...(summary.data?.followups ?? [])].sort((a, b) =>
-    String(a.follow_up_date).localeCompare(String(b.follow_up_date)),
-  );
+  // Latest follow-up guidance across clinics (server returns newest completed visit first)
+  const followups = summary.data?.followups ?? [];
   const latestFollowup = followups[0];
   const followupStatusLabel = latestFollowup
     ? latestFollowup.status === "pending"
@@ -583,39 +581,56 @@ export function PatientDashboardView() {
       {/* 4. Follow-up Banner Card */}
       <section
         aria-label="Follow-up message"
-        className="flex min-h-[54px] flex-col justify-between gap-2.5 rounded-2xl border border-border bg-card px-5 py-3.5 sm:flex-row sm:items-center sm:px-6"
+        className="rounded-2xl border border-slate-200/90 bg-white px-5 py-4 shadow-2xs sm:px-6"
       >
-        <div className="flex min-w-0 items-start gap-3 sm:items-center">
-          <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-primary-soft text-primary">
-            <Calendar className="size-4" aria-hidden="true" />
+        <div className="flex items-start gap-3.5">
+          <span className="grid size-10 shrink-0 place-items-center rounded-full bg-teal-50 text-teal-700">
+            <Calendar className="size-5" aria-hidden="true" />
           </span>
-          <div className="min-w-0 text-sm">
-            <span className="font-semibold text-foreground">Follow-up: </span>
-            {latestFollowup ? (
-              <span className="text-muted-foreground">
-                <span className="tabular font-medium text-foreground">
-                  {formatDateOnly(String(latestFollowup.follow_up_date).slice(0, 10))}
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-base font-semibold text-slate-900 leading-snug">
+                Follow-up:{" "}
+                {latestFollowup ? (
+                  latestFollowup.follow_up_date ? (
+                    <span className="tabular">
+                      {formatDateOnly(String(latestFollowup.follow_up_date).slice(0, 10))}
+                    </span>
+                  ) : (
+                    <span>Recommended</span>
+                  )
+                ) : !summary.data && !summary.error ? (
+                  <span className="font-normal text-slate-500">Checking…</span>
+                ) : (
+                  <span className="font-normal text-slate-500">None scheduled</span>
+                )}
+              </p>
+              {latestFollowup && (
+                <span
+                  className={`inline-flex shrink-0 items-center rounded-full border px-3 py-0.5 text-xs font-semibold ${
+                    latestFollowup.status === "booked"
+                      ? "border-teal-200 bg-teal-50 text-teal-700"
+                      : "border-amber-300/80 bg-amber-50 text-amber-800"
+                  }`}
+                >
+                  {followupStatusLabel}
                 </span>
-                {latestFollowup.clinic_name ? ` · ${latestFollowup.clinic_name}` : ""}
-                {latestFollowup.instructions
-                  ? ` — ${latestFollowup.instructions}`
-                  : " — Follow-up visit recommended."}
-              </span>
-            ) : !summary.data && !summary.error ? (
-              <span className="text-muted-foreground">Checking follow-up guidance…</span>
-            ) : (
-              <span className="text-muted-foreground">
-                No follow-up visit is scheduled yet. Doctor follow-up guidance appears here after a
-                completed visit.
-              </span>
-            )}
+              )}
+            </div>
+            <p className="mt-1 text-sm text-slate-600 leading-snug">
+              {latestFollowup ? (
+                <>
+                  {latestFollowup.clinic_name ? `${latestFollowup.clinic_name} — ` : ""}
+                  {latestFollowup.instructions?.trim() || "Follow-up visit recommended."}
+                </>
+              ) : !summary.data && !summary.error ? (
+                "Checking follow-up guidance…"
+              ) : (
+                "No follow-up visit is scheduled yet. Doctor follow-up guidance appears here after a completed visit."
+              )}
+            </p>
           </div>
         </div>
-        {latestFollowup && (
-          <span className="inline-flex w-fit shrink-0 items-center rounded-full border border-warning/30 bg-warning-soft px-2.5 py-0.5 text-xs font-semibold text-warning">
-            {followupStatusLabel}
-          </span>
-        )}
       </section>
 
       {/* MODAL 1: APPOINTMENT DETAILS MODAL */}

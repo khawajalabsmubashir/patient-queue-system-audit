@@ -274,10 +274,10 @@ export function finalRoutes(db: Database, notify: Notify, recoveryOtp: RecoveryO
   const follows = async (patientId?: string, clinic?: string) =>
     many<DataRow>(
       db,
-      "SELECT e.id,e.patient_id,u.full_name patient_name,e.clinic_id,c.name clinic_name,e.visit_at,e.follow_up_instructions instructions,COALESCE(f.follow_up_date,CAST(e.follow_up_date AS TEXT)) follow_up_date,COALESCE(f.status,'pending') status,f.appointment_id FROM encounters e JOIN users u ON u.id=e.patient_id JOIN clinics c ON c.id=e.clinic_id LEFT JOIN follow_up_actions f ON f.encounter_id=e.id WHERE e.status='completed' AND e.follow_up_date IS NOT NULL" +
+      "SELECT e.id,e.patient_id,u.full_name patient_name,e.clinic_id,c.name clinic_name,e.visit_at,e.follow_up_instructions instructions,COALESCE(f.follow_up_date,CAST(e.follow_up_date AS TEXT)) follow_up_date,COALESCE(f.status,'pending') status,f.appointment_id FROM encounters e JOIN users u ON u.id=e.patient_id JOIN clinics c ON c.id=e.clinic_id LEFT JOIN follow_up_actions f ON f.encounter_id=e.id WHERE e.status='completed' AND (e.follow_up_date IS NOT NULL OR TRIM(COALESCE(e.follow_up_instructions,''))<>'')" +
         (patientId ? " AND e.patient_id=?" : "") +
         (clinic ? " AND e.clinic_id=?" : "") +
-        " ORDER BY COALESCE(f.follow_up_date,CAST(e.follow_up_date AS TEXT)) LIMIT 1000",
+        " ORDER BY e.visit_at DESC LIMIT 1000",
       ...(patientId ? [patientId] : []),
       ...(clinic ? [clinic] : []),
     );
@@ -457,6 +457,7 @@ export function finalRoutes(db: Database, notify: Notify, recoveryOtp: RecoveryO
     }),
   );
   r.get("/patient/summary", requireRole(db, "patient"), async (req, res) => {
+    await pruneStaleUnrespondedAppointments(db);
     const id = user(res).id;
     const clinicFilter = scope(req.query);
     const [appts, visits, rx, docs, bills, notes, followups] = await Promise.all([
@@ -508,7 +509,29 @@ export function finalRoutes(db: Database, notify: Notify, recoveryOtp: RecoveryO
         document: docs[0] ?? null,
         bills,
         notifications: notes,
-        followups: followups.filter((x) => x.status !== "completed" && (!clinicFilter || x["clinic_id"] === clinicFilter)),
+        followups: (() => {
+          const staleCutoff = new Date(Date.now() - 14 * 86400_000).toISOString().slice(0, 10);
+          return followups
+            .filter((x) => {
+              if (x.status === "completed") return false;
+              if (clinicFilter && x["clinic_id"] !== clinicFilter) return false;
+              const newerCompleted = visits.some(
+                (v) => v.clinic_id === x["clinic_id"] && String(v.visit_at) > String(x["visit_at"]),
+              );
+              if (newerCompleted) return false;
+              const fDate = x["follow_up_date"] ? String(x["follow_up_date"]).slice(0, 10) : "";
+              if (fDate && fDate < staleCutoff && x.status === "pending") return false;
+              return true;
+            })
+            .map((x) => {
+              const hasBookedAppt = appts.some(
+                (a) =>
+                  String(a["clinic_id"]) === String(x["clinic_id"]) &&
+                  String(a["scheduled_at"]) >= String(x["visit_at"]).slice(0, 16),
+              );
+              return hasBookedAppt && x.status === "pending" ? { ...x, status: "booked" } : x;
+            });
+        })(),
       },
     });
   });

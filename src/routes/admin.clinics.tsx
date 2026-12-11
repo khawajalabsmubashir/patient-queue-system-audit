@@ -194,7 +194,7 @@ function ClinicsAndSchedule() {
           <h2 className="text-2xl font-bold text-slate-900 tracking-tight">
             Clinics &amp; Availability
           </h2>
-          <p className="text-sm text-slate-500 mt-0.5">
+          <p className="text-sm font-medium text-slate-600 mt-1">
             Configure working days, 12-hour time slots, and consultation fees in PKR.
           </p>
         </div>
@@ -242,8 +242,8 @@ function ClinicsAndSchedule() {
                   <div className="flex items-start justify-between gap-3">
                     <div>
                       <h3 className="font-bold text-slate-900 text-lg">{clinic.name}</h3>
-                      <p className="text-xs text-slate-500 mt-0.5 flex items-center gap-1.5">
-                        <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                      <p className="text-xs font-medium text-slate-600 mt-1 flex items-center gap-1.5">
+                        <MapPin className="w-3.5 h-3.5 text-slate-500 shrink-0" />
                         <span>{clinic.address || [clinic.area, clinic.city].filter(Boolean).join(", ")}</span>
                       </p>
                     </div>
@@ -254,19 +254,19 @@ function ClinicsAndSchedule() {
 
                   <div className="mt-4 pt-4 border-t border-slate-100 space-y-2.5 text-xs">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-slate-500">Working Days</span>
+                      <span className="font-medium text-slate-600">Working Days</span>
                       <span className="font-semibold text-slate-800">
                         {daysList.length ? daysList.join(", ") : "Not configured"}
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-slate-500">Timings</span>
+                      <span className="font-medium text-slate-600">Timings</span>
                       <span className="font-semibold text-slate-800">
                         {formatTime12h(start)} – {formatTime12h(end)}
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-slate-500">Slot Duration</span>
+                      <span className="font-medium text-slate-600">Slot Duration</span>
                       <span className="font-semibold text-slate-800">
                         {slotMins} mins ({totalSlots} slots/day)
                       </span>

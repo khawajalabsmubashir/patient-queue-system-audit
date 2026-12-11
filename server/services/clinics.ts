@@ -248,11 +248,55 @@ export async function allClinicsState(db: Database): Promise<AllClinicsState> {
     },
   };
 }
+
+let lastStalePruneAt = 0;
+
+function shiftDayKey(dayKey: string, deltaDays: number): string {
+  const d = new Date(dayKey + "T12:00:00Z");
+  d.setUTCDate(d.getUTCDate() + deltaDays);
+  return d.toISOString().slice(0, 10);
+}
+
+export async function pruneStaleUnrespondedAppointments(db: Database, force = false): Promise<number> {
+  const now = Date.now();
+  if (!force && now - lastStalePruneAt < 60_000) return 0;
+  lastStalePruneAt = now;
+  const cutoffDate = shiftDayKey(clinicDayKey(), -2);
+  const stale = await many<{ id: string }>(
+    db,
+    `SELECT a.id FROM appointments a
+     LEFT JOIN appointment_workflow w ON w.appointment_id=a.id
+     WHERE substr(a.scheduled_at,1,10)<=?
+       AND a.status='scheduled'
+       AND COALESCE(w.status,a.status) IN ('scheduled','confirmed','checked_in')
+       AND NOT EXISTS(SELECT 1 FROM encounters e WHERE e.appointment_id=a.id)
+       AND NOT EXISTS(SELECT 1 FROM invoices i WHERE i.appointment_id=a.id)`,
+    cutoffDate,
+  );
+  if (!stale.length) return 0;
+  const ids = stale.map((r) => r.id);
+  const placeholders = ids.map(() => "?").join(",");
+  await atomic(db, async () => {
+    await db.prepare(`UPDATE follow_up_actions SET appointment_id=NULL WHERE appointment_id IN (${placeholders})`).run(...ids);
+    await db.prepare(`DELETE FROM tokens WHERE appointment_id IN (${placeholders}) AND status IN ('waiting','skipped')`).run(...ids);
+    await db.prepare(`UPDATE tokens SET appointment_id=NULL WHERE appointment_id IN (${placeholders})`).run(...ids);
+    await db.prepare(`DELETE FROM appointment_workflow WHERE appointment_id IN (${placeholders})`).run(...ids);
+    await db.prepare(`DELETE FROM appointment_attachments WHERE appointment_id IN (${placeholders})`).run(...ids);
+    await db.prepare(`DELETE FROM appointment_slots WHERE appointment_id IN (${placeholders})`).run(...ids);
+    await db.prepare(`DELETE FROM appointment_context WHERE appointment_id IN (${placeholders})`).run(...ids);
+    await db.prepare(`DELETE FROM appointment_attention_tags WHERE appointment_id IN (${placeholders})`).run(...ids);
+    await db.prepare(`DELETE FROM appointment_attention WHERE appointment_id IN (${placeholders})`).run(...ids);
+    await db.prepare(`DELETE FROM appointments WHERE id IN (${placeholders})`).run(...ids);
+  });
+  return ids.length;
+}
+
 export async function appointments(
   db: Database,
   clinicId?: string,
   date?: string,
 ): Promise<Appointment[]> {
+  await pruneStaleUnrespondedAppointments(db);
   if (clinicId) await clinicValue(db, clinicId);
   const rows = await many<{
     id: string;

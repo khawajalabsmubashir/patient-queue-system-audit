@@ -3,8 +3,8 @@ import { createFileRoute, Link, useSearch } from "@tanstack/react-router";
 import { ArrowLeft, Download, Eye, FileText, Paperclip, Printer, X } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/api/client";
-import { ClinicalLoading, invalidateClinicalCache, useClinicalData } from "@/components/clinical";
-import { formatDateOnly, formatTime12h } from "@/domain/date-format";
+import { invalidateClinicalCache, useClinicalData } from "@/components/clinical";
+import { clinicTodayKey, formatDateOnly, formatTime12h } from "@/domain/date-format";
 import { ageOnDate } from "@/domain/patient-demographics";
 import { uploadPrivateFile } from "@/lib/private-upload";
 import { useClinicContext } from "@/providers/clinic-provider";
@@ -20,6 +20,61 @@ import type {
 export const Route = createFileRoute("/admin/patients")({
   component: PatientConsultationView,
 });
+
+const DEFAULT_FOLLOWUP_PRESETS = [
+  "Follow up in 4 days",
+  "Follow up in 1 week",
+  "Follow up in 2 weeks",
+  "Follow up if symptoms persist",
+  "No follow-up needed unless symptoms worsen",
+];
+
+const FOLLOWUP_STORAGE_KEY = "neurospine:follow-up-presets";
+
+function loadFollowUpPresets(): string[] {
+  if (typeof window === "undefined") return DEFAULT_FOLLOWUP_PRESETS;
+  try {
+    const raw = window.localStorage.getItem(FOLLOWUP_STORAGE_KEY);
+    if (!raw) return DEFAULT_FOLLOWUP_PRESETS;
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed) && parsed.every((x) => typeof x === "string" && x.trim())) {
+      return parsed;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return DEFAULT_FOLLOWUP_PRESETS;
+}
+
+function addDaysToKey(dayKey: string, days: number): string {
+  const d = new Date(dayKey + "T12:00:00Z");
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+function deriveFollowUpDate(text: string, baseDayKey: string): string | null {
+  const clean = text.trim();
+  if (!clean) return null;
+  const isoMatch = clean.match(/\b(\d{4}-\d{2}-\d{2})\b/);
+  if (isoMatch?.[1]) return isoMatch[1];
+
+  const daysMatch = clean.match(/(\d+)\s*days?\b/i);
+  if (daysMatch?.[1]) {
+    const n = Number(daysMatch[1]);
+    if (n > 0 && n <= 365) return addDaysToKey(baseDayKey, n);
+  }
+  const weeksMatch = clean.match(/(\d+)\s*weeks?\b/i);
+  if (weeksMatch?.[1]) {
+    const n = Number(weeksMatch[1]);
+    if (n > 0 && n <= 52) return addDaysToKey(baseDayKey, n * 7);
+  }
+  const monthsMatch = clean.match(/(\d+)\s*months?\b/i);
+  if (monthsMatch?.[1]) {
+    const n = Number(monthsMatch[1]);
+    if (n > 0 && n <= 12) return addDaysToKey(baseDayKey, n * 30);
+  }
+  return null;
+}
 
 function formatVisitRxText(visit: ClinicalVisit): string {
   const lines = (visit.prescription?.items ?? []).map((m, i) => {
@@ -42,6 +97,13 @@ function pickDefaultAppointment(
     const exact = appointments.find((a) => a.id === preferredAppointmentId);
     if (exact) return exact;
   }
+  const today = clinicTodayKey();
+  const todayScheduled = appointments.find(
+    (a) => a.scheduledAt.slice(0, 10) === today && a.status === "scheduled",
+  );
+  if (todayScheduled) return todayScheduled;
+  const todayAny = appointments.find((a) => a.scheduledAt.slice(0, 10) === today);
+  if (todayAny) return todayAny;
   const scheduled = appointments.find((a) => a.status === "scheduled");
   if (scheduled) return scheduled;
   const completed = appointments.find((a) => a.status === "completed");
@@ -55,6 +117,7 @@ function PatientConsultationView() {
     appointmentId?: string;
   };
   const { clinics } = useClinicContext();
+  const todayKey = clinicTodayKey();
 
   const [query, setQuery] = useState("");
   const [selectedEntryKey, setSelectedEntryKey] = useState<string>("");
@@ -63,7 +126,11 @@ function PatientConsultationView() {
   );
 
   const patientsRemote = useClinicalData<ConsultationPatientEntry[]>(
-    `/admin/consultation-patients?q=${encodeURIComponent(query)}`,
+    `/admin/consultation-patients?q=${encodeURIComponent(query)}${
+      searchParams.appointmentId
+        ? `&appointmentId=${encodeURIComponent(searchParams.appointmentId)}`
+        : ""
+    }`,
   );
 
   const patients = patientsRemote.data ?? [];
@@ -177,6 +244,9 @@ function PatientConsultationView() {
   // Prescription form state
   const [diagnosis, setDiagnosis] = useState("");
   const [rxNotes, setRxNotes] = useState("");
+  const [followUpPresets, setFollowUpPresets] = useState<string[]>(loadFollowUpPresets);
+  const [selectedFollowUpPreset, setSelectedFollowUpPreset] = useState("");
+  const [newFollowUpOption, setNewFollowUpOption] = useState("");
   const [followUp, setFollowUp] = useState("");
   const [submittingRx, setSubmittingRx] = useState(false);
 
@@ -203,8 +273,27 @@ function PatientConsultationView() {
   useEffect(() => {
     setDiagnosis("");
     setRxNotes("");
+    setSelectedFollowUpPreset("");
     setFollowUp("");
   }, [activeEntry?.key, resolvedRecordKey]);
+
+  const handleAddFollowUpOption = () => {
+    const clean = newFollowUpOption.trim();
+    if (!clean) return;
+    if (!followUpPresets.some((p) => p.toLowerCase() === clean.toLowerCase())) {
+      const updated = [...followUpPresets, clean];
+      setFollowUpPresets(updated);
+      try {
+        window.localStorage.setItem(FOLLOWUP_STORAGE_KEY, JSON.stringify(updated));
+      } catch {
+        // ignore storage errors
+      }
+    }
+    setSelectedFollowUpPreset(clean);
+    setFollowUp(clean);
+    setNewFollowUpOption("");
+    toast.success("Follow-up note added to list");
+  };
 
   const handleSubmitPrescription = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -238,6 +327,9 @@ function PatientConsultationView() {
         activeAppointment?.reason ||
         "Clinical consultation";
 
+      const baseDate = activeAppointment?.scheduledAt.slice(0, 10) || todayKey;
+      const computedFollowUpDate = deriveFollowUpDate(followUp, baseDate);
+
       let visitId = matchingInProgressVisit?.id;
       if (!visitId) {
         const started = await api<ClinicalVisit>(
@@ -265,7 +357,7 @@ function PatientConsultationView() {
           releaseDiagnosis: true,
           treatmentPlan: "",
           followUpInstructions: followUp.trim(),
-          followUpDate: null,
+          followUpDate: computedFollowUpDate,
           privateNotes: "",
           patientSummary: diagnosis.trim(),
           vitals: {
@@ -288,6 +380,7 @@ function PatientConsultationView() {
       toast.success("Prescription submitted and visit completed");
       setDiagnosis("");
       setRxNotes("");
+      setSelectedFollowUpPreset("");
       setFollowUp("");
       invalidateClinicalCache("/admin/consultation-patients");
       invalidateClinicalCache("/admin/patients");
@@ -443,15 +536,27 @@ function PatientConsultationView() {
     activeAppointment?.status === "completed" || Boolean(selectedCompletedVisit);
   const isAppointmentCancelled = activeAppointment?.status === "cancelled";
 
+  // Dropdown options: current appointment + past completed visits/appointments
+  const dropdownAppointments = useMemo(() => {
+    if (!activeEntry) return [];
+    return activeEntry.appointments.filter(
+      (a) =>
+        a.scheduledAt.slice(0, 10) === todayKey ||
+        a.status === "completed" ||
+        a.id === activeAppointment?.id,
+    );
+  }, [activeEntry, todayKey, activeAppointment?.id]);
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
+      {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
           <h2 className="text-2xl font-bold text-slate-900 tracking-tight">
             Patient Consultation
           </h2>
-          <p className="text-sm text-slate-500 mt-0.5">
-            Select a patient on the left or examine directly, write prescriptions with follow-up notes, and attach reports.
+          <p className="text-sm font-medium text-slate-600 mt-1">
+            Select a patient below or search by disease, write prescriptions with follow-up options, and attach reports.
           </p>
         </div>
         <Link
@@ -463,434 +568,503 @@ function PatientConsultationView() {
         </Link>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Left Side: Patient Selection List */}
-        <aside className="lg:col-span-4 bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
-          <div className="px-4 py-3.5 border-b border-slate-100 bg-slate-50/60 space-y-2.5">
-            <div>
-              <h3 className="font-bold text-slate-900 text-sm">Patients</h3>
-              <p className="text-[11px] text-slate-500 mt-0.5">
-                Search by disease, symptom, or patient name
+      {/* 1. Select Patient Record (Today's Booked Appointments Only) */}
+      <section className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div>
+            <h3 className="font-bold text-slate-900 text-base">Select Patient Record</h3>
+            <p className="text-xs font-medium text-slate-600 mt-0.5">
+              Search by disease, symptom, or patient name to load consultation &amp; prescription
+            </p>
+          </div>
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search disease or keyword (e.g., fever)..."
+            className="w-full sm:w-72 px-3.5 py-2 bg-slate-50/70 border border-slate-200 rounded-xl text-xs font-medium text-slate-800 placeholder:text-slate-500 focus:bg-white focus:outline-none focus:border-teal-500"
+          />
+        </div>
+
+        {!patientsRemote.data ? (
+          patientsRemote.error ? (
+            <div className="py-2 text-sm">
+              <p role="alert" className="text-rose-600 font-medium mb-2">
+                {patientsRemote.error}
               </p>
-            </div>
-            <input
-              type="search"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search disease, symptom, or name..."
-              className="w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-teal-500"
-            />
-          </div>
-
-          <div className="divide-y divide-slate-100 max-h-[70vh] overflow-y-auto">
-            {!patientsRemote.data ? (
-              <div className="p-4">
-                <ClinicalLoading error={patientsRemote.error} retry={patientsRemote.reload} />
-              </div>
-            ) : patients.length === 0 ? (
-              <div className="px-4 py-8 text-center">
-                <p className="text-xs font-semibold text-slate-600">
-                  No matching patient records found
-                </p>
-                <p className="text-[11px] text-slate-400 mt-1">
-                  Try another disease, symptom, or patient name.
-                </p>
-              </div>
-            ) : (
-              patients.map((pat) => {
-                const isSelected = pat.key === activeEntry?.key;
-                const primaryApt = pickDefaultAppointment(pat.appointments);
-                return (
-                  <button
-                    key={pat.key}
-                    type="button"
-                    onClick={() => {
-                      setSelectedEntryKey(pat.key);
-                      const def = pickDefaultAppointment(pat.appointments);
-                      setSelectedRecordKey(def ? `apt:${def.id}` : "");
-                    }}
-                    className={`w-full text-left px-4 py-3.5 transition flex items-start justify-between gap-3 border-l-4 ${
-                      isSelected
-                        ? "bg-teal-50/90 border-teal-600"
-                        : "bg-white hover:bg-slate-50 border-transparent"
-                    }`}
-                  >
-                    <div className="min-w-0">
-                      <p
-                        className={`text-sm font-semibold truncate ${
-                          isSelected ? "text-teal-900" : "text-slate-900"
-                        }`}
-                      >
-                        {pat.displayName}
-                      </p>
-                      <p className="text-xs text-slate-500 mt-0.5 truncate">{pat.phone}</p>
-                      <p className="text-[11px] text-slate-400 mt-0.5 truncate">
-                        {primaryApt?.clinicName || pat.clinicName || "General Record"}
-                      </p>
-                    </div>
-                    {primaryApt && (
-                      <span
-                        className={`text-[11px] font-semibold px-2 py-0.5 rounded-full shrink-0 capitalize ${
-                          primaryApt.status === "completed"
-                            ? "bg-emerald-50 text-emerald-700"
-                            : primaryApt.status === "cancelled" || primaryApt.status === "no_show"
-                              ? "bg-slate-100 text-slate-500"
-                              : "bg-blue-50 text-blue-700"
-                        }`}
-                      >
-                        {primaryApt.status.replaceAll("_", " ")}
-                      </span>
-                    )}
-                  </button>
-                );
-              })
-            )}
-          </div>
-        </aside>
-
-        {/* Right Side: Active Patient Consultation Workspace */}
-        <div className="lg:col-span-8 space-y-5">
-          {!activeEntry ? (
-            <div className="bg-white rounded-2xl border border-slate-200/80 p-8 text-center text-sm text-slate-500">
-              Select a patient from the list to begin consultation.
-            </div>
-          ) : !recordRemote.data ? (
-            <div className="bg-white rounded-2xl border border-slate-200/80 p-6">
-              <ClinicalLoading error={recordRemote.error} retry={recordRemote.reload} />
+              <button
+                type="button"
+                onClick={patientsRemote.reload}
+                className="px-3 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg"
+              >
+                Try again
+              </button>
             </div>
           ) : (
-            <>
-              {/* Booking Form Summary */}
-              <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-6 space-y-4">
-                <div className="pb-4 border-b border-slate-100 space-y-3">
-                  <div>
-                    <h3 className="font-bold text-slate-900 text-lg">{activeEntry.displayName}</h3>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      {patientProfile?.phone || activeEntry.phone}
-                      {patientAge !== null ? ` • ${patientAge} yrs` : ""}
-                      {activeAppointment
-                        ? ` • ${activeAppointment.clinicName} • ${formatDateOnly(activeAppointment.scheduledAt)} at ${formatTime12h(activeAppointment.scheduledAt)}`
-                        : activeLegacyVisit
-                          ? ` • ${activeLegacyVisit.clinicName} • ${formatDateOnly(activeLegacyVisit.visitAt)}`
-                          : " • Direct Consultation"}
+            <p className="py-2 text-sm font-medium text-slate-600">
+              Loading today&apos;s appointments…
+            </p>
+          )
+        ) : patients.length === 0 ? (
+          <div className="py-6 text-center">
+            <p className="text-sm font-semibold text-slate-700">
+              No appointments booked for today
+            </p>
+            <p className="text-xs font-medium text-slate-600 mt-1">
+              {query.trim()
+                ? "Try another disease, symptom, or patient name."
+                : "Booked appointments for today will appear here."}
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {patients.map((pat) => {
+              const isSelected = pat.key === activeEntry?.key;
+              const primaryApt = pickDefaultAppointment(pat.appointments, searchParams.appointmentId);
+              const rxCount = pat.completedRxCount ?? 0;
+              return (
+                <button
+                  key={pat.key}
+                  type="button"
+                  onClick={() => {
+                    setSelectedEntryKey(pat.key);
+                    const def = pickDefaultAppointment(pat.appointments);
+                    setSelectedRecordKey(def ? `apt:${def.id}` : "");
+                  }}
+                  className={`w-full text-left p-3.5 rounded-xl border transition flex items-start justify-between gap-3 ${
+                    isSelected
+                      ? "bg-teal-50/50 border-teal-600 ring-1 ring-teal-600/15"
+                      : "bg-slate-50/40 border-slate-200/90 hover:bg-slate-50 hover:border-slate-300"
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold text-slate-900 truncate">{pat.displayName}</p>
+                    <p className="text-xs font-medium text-slate-600 mt-0.5 truncate">
+                      {pat.phone}
+                    </p>
+                    <p className="text-xs font-medium text-slate-600 mt-0.5 truncate">
+                      {primaryApt?.clinicName || pat.clinicName || "Clinic"} &bull; {rxCount} Rx
                     </p>
                   </div>
+                  {primaryApt && (
+                    <span
+                      className={`text-[11px] font-semibold px-2.5 py-0.5 rounded-full shrink-0 capitalize ${
+                        primaryApt.status === "completed"
+                          ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                          : primaryApt.status === "cancelled"
+                            ? "bg-slate-100 text-slate-600 border border-slate-200"
+                            : "bg-blue-50 text-blue-700 border border-blue-200"
+                      }`}
+                    >
+                      {primaryApt.status}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </section>
 
-                  {(activeEntry.appointments.length > 0 || unlinkedVisits.length > 0) && (
-                    <div className="flex flex-wrap items-center justify-between gap-2.5 pt-1">
+      {/* Active Patient Workspace */}
+      {!activeEntry ? null : !recordRemote.data ? (
+        recordRemote.error ? (
+          <div className="py-2 text-sm">
+            <p role="alert" className="text-rose-600 font-medium mb-2">
+              {recordRemote.error}
+            </p>
+            <button
+              type="button"
+              onClick={recordRemote.reload}
+              className="px-3 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg"
+            >
+              Try again
+            </button>
+          </div>
+        ) : (
+          <p className="py-2 text-sm font-medium text-slate-600">Loading patient record…</p>
+        )
+      ) : (
+        <>
+          {/* 2. Selected Patient Details & Complaint */}
+          <section className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-6 space-y-4">
+            <div className="pb-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+              <div>
+                <h3 className="font-bold text-slate-900 text-lg">{activeEntry.displayName}</h3>
+                <p className="text-xs font-medium text-slate-600 mt-0.5">
+                  {patientProfile?.phone || activeEntry.phone}
+                  {patientAge !== null ? ` • ${patientAge} yrs` : ""}
+                  {activeAppointment
+                    ? ` • ${activeAppointment.clinicName} • ${formatDateOnly(activeAppointment.scheduledAt)} at ${formatTime12h(activeAppointment.scheduledAt)}`
+                    : activeLegacyVisit
+                      ? ` • ${activeLegacyVisit.clinicName} • ${formatDateOnly(activeLegacyVisit.visitAt)}`
+                      : ""}
+                </p>
+              </div>
+
+              {(dropdownAppointments.length > 0 || unlinkedVisits.length > 0) && (
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <select
+                    value={resolvedRecordKey}
+                    onChange={(e) => setSelectedRecordKey(e.target.value)}
+                    aria-label="Select appointment or past consultation record"
+                    className="text-xs font-semibold bg-white border border-slate-200 rounded-xl px-3 py-2 text-slate-800 focus:outline-none focus:border-teal-500 min-w-[230px] max-w-full"
+                  >
+                    {dropdownAppointments.map((apt) => (
+                      <option key={apt.id} value={`apt:${apt.id}`}>
+                        {formatDateOnly(apt.scheduledAt)}
+                        {apt.diagnosis
+                          ? ` — ${apt.diagnosis}`
+                          : ` at ${formatTime12h(apt.scheduledAt)} — ${apt.clinicName}`}{" "}
+                        ({apt.status})
+                      </option>
+                    ))}
+                    {unlinkedVisits.map((v) => (
+                      <option key={v.id} value={`visit:${v.id}`}>
+                        {formatDateOnly(v.visitAt)} — {v.diagnosis || "Consultation"} ({v.status})
+                      </option>
+                    ))}
+                  </select>
+
+                  {isAppointmentCompleted && selectedCompletedVisit && (
+                    <button
+                      type="button"
+                      onClick={() => setModalRx(selectedCompletedVisit)}
+                      className="px-3.5 py-2 text-xs font-semibold text-teal-700 bg-teal-50 hover:bg-teal-100 rounded-xl transition whitespace-nowrap"
+                    >
+                      View Prescription
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div>
+              <p className="text-xs font-semibold text-slate-600 uppercase tracking-wider mb-1.5">
+                Reason / Patient Complaint
+              </p>
+              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/80 text-sm text-slate-800 leading-relaxed min-h-[72px] whitespace-pre-line">
+                {contextRemote.data?.patientNotes ||
+                  activeAppointment?.patientNotes ||
+                  activeAppointment?.reason ||
+                  activeLegacyVisit?.reasonForVisit ||
+                  "No complaint or symptoms recorded for this appointment."}
+              </div>
+            </div>
+          </section>
+
+          {/* 3. Write Prescription */}
+          <section className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-6 space-y-4">
+            <div>
+              <h4 className="font-bold text-slate-900 text-base">Write Prescription</h4>
+              <p className="text-xs font-medium text-slate-600 mt-0.5">
+                Enter diagnosis, medication instructions, and select or save a follow-up note.
+              </p>
+            </div>
+
+            {!hasBookableRecord ? (
+              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/80">
+                <p className="text-sm font-semibold text-slate-800">No Appointment Booked</p>
+                <p className="text-xs font-medium text-slate-600 mt-0.5">
+                  This patient has not booked an appointment yet. A prescription can only be
+                  submitted for a scheduled appointment.
+                </p>
+              </div>
+            ) : isAppointmentCancelled ? (
+              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/80">
+                <p className="text-sm font-semibold text-slate-800">Appointment Cancelled</p>
+                <p className="text-xs font-medium text-slate-600 mt-0.5">
+                  This appointment was cancelled, so a prescription cannot be submitted for it.
+                </p>
+              </div>
+            ) : isAppointmentCompleted ? (
+              <div className="p-4 rounded-xl bg-emerald-50/70 border border-emerald-200/80 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <p className="text-sm font-semibold text-emerald-900">Consultation Completed</p>
+                  <p className="text-xs font-medium text-emerald-800 mt-0.5">
+                    A prescription has already been submitted for this visit.
+                  </p>
+                </div>
+                {selectedCompletedVisit && (
+                  <button
+                    type="button"
+                    onClick={() => setModalRx(selectedCompletedVisit)}
+                    className="px-3.5 py-2 text-xs font-semibold text-teal-700 bg-white border border-teal-200 hover:bg-teal-50 rounded-xl transition"
+                  >
+                    View Prescription
+                  </button>
+                )}
+              </div>
+            ) : (
+              <form onSubmit={handleSubmitPrescription} className="space-y-4">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    Diagnosis
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={diagnosis}
+                    onChange={(e) => setDiagnosis(e.target.value)}
+                    placeholder="e.g., Acute Viral Upper Respiratory Infection"
+                    className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-teal-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    Medicines &amp; Dosage Instructions
+                  </label>
+                  <textarea
+                    rows={4}
+                    required
+                    value={rxNotes}
+                    onChange={(e) => setRxNotes(e.target.value)}
+                    placeholder="1. Tab. Paracetamol 500mg — 1 tab every 8 hours after meals..."
+                    className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-teal-500"
+                  />
+                </div>
+
+                {/* Follow-Up Selector & Custom Preset Box */}
+                <div className="rounded-xl border border-slate-200/90 bg-slate-50/70 p-4 space-y-3">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                        Select Follow-Up From List
+                      </label>
                       <select
-                        value={resolvedRecordKey}
-                        onChange={(e) => setSelectedRecordKey(e.target.value)}
-                        aria-label="Select appointment or consultation record"
-                        className="text-xs font-medium bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-700 focus:outline-none focus:border-teal-500 min-w-[240px] max-w-full"
+                        value={selectedFollowUpPreset}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setSelectedFollowUpPreset(val);
+                          if (val) setFollowUp(val);
+                        }}
+                        className="w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-xs font-medium text-slate-800 focus:outline-none focus:border-teal-500"
                       >
-                        {activeEntry.appointments.map((apt) => (
-                          <option key={apt.id} value={`apt:${apt.id}`}>
-                            {formatDateOnly(apt.scheduledAt)} at {formatTime12h(apt.scheduledAt)} —{" "}
-                            {apt.clinicName} ({apt.status.replaceAll("_", " ")})
-                          </option>
-                        ))}
-                        {unlinkedVisits.map((v) => (
-                          <option key={v.id} value={`visit:${v.id}`}>
-                            {formatDateOnly(v.visitAt)} — {v.diagnosis || "Consultation"} (
-                            {v.status.replaceAll("_", " ")})
+                        <option value="">-- Select Follow-Up From List --</option>
+                        {followUpPresets.map((preset) => (
+                          <option key={preset} value={preset}>
+                            {preset}
                           </option>
                         ))}
                       </select>
-
-                      {isAppointmentCompleted && selectedCompletedVisit && (
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                        Add New Follow-Up to List
+                      </label>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          value={newFollowUpOption}
+                          onChange={(e) => setNewFollowUpOption(e.target.value)}
+                          placeholder="Type new follow-up option..."
+                          className="flex-1 px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-teal-500"
+                        />
                         <button
                           type="button"
-                          onClick={() => setModalRx(selectedCompletedVisit)}
-                          className="px-3.5 py-2 text-xs font-semibold text-teal-700 bg-teal-50 hover:bg-teal-100 rounded-xl transition whitespace-nowrap"
+                          onClick={handleAddFollowUpOption}
+                          className="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-xl transition whitespace-nowrap"
                         >
-                          View Prescription
+                          + Add to List
                         </button>
-                      )}
+                      </div>
                     </div>
-                  )}
-                </div>
-
-                <div>
-                  <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1.5">
-                    Reason / Patient Complaint
-                  </p>
-                  <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/70 text-sm text-slate-800 leading-relaxed min-h-[76px] whitespace-pre-line">
-                    {contextRemote.data?.patientNotes ||
-                      activeAppointment?.patientNotes ||
-                      activeAppointment?.reason ||
-                      activeLegacyVisit?.reasonForVisit ||
-                      "No complaint or symptoms recorded for this appointment."}
                   </div>
-                </div>
-              </div>
-
-              {/* Write Prescription Form */}
-              <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-6">
-                <h4 className="font-bold text-slate-900 text-base mb-4">Write Prescription</h4>
-                {!hasBookableRecord ? (
-                  <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/80">
-                    <p className="text-sm font-semibold text-slate-800">
-                      No Appointment Booked
-                    </p>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      This patient has not booked an appointment yet. A prescription can only be submitted for a scheduled appointment.
-                    </p>
-                  </div>
-                ) : isAppointmentCancelled ? (
-                  <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/80">
-                    <p className="text-sm font-semibold text-slate-800">
-                      Appointment Cancelled
-                    </p>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      This appointment was cancelled, so a prescription cannot be submitted for it.
-                    </p>
-                  </div>
-                ) : isAppointmentCompleted ? (
-                  <div className="p-4 rounded-xl bg-emerald-50/70 border border-emerald-200/80 flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <p className="text-sm font-semibold text-emerald-900">
-                        Consultation Completed
-                      </p>
-                      <p className="text-xs text-emerald-700 mt-0.5">
-                        A prescription has already been submitted for this visit.
-                      </p>
-                    </div>
-                    {selectedCompletedVisit && (
-                      <button
-                        type="button"
-                        onClick={() => setModalRx(selectedCompletedVisit)}
-                        className="px-3.5 py-2 text-xs font-semibold text-teal-700 bg-white border border-teal-200 hover:bg-teal-50 rounded-xl transition"
-                      >
-                        View Prescription
-                      </button>
-                    )}
-                  </div>
-                ) : (
-                  <form onSubmit={handleSubmitPrescription} className="space-y-4">
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                        Diagnosis
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={diagnosis}
-                        onChange={(e) => setDiagnosis(e.target.value)}
-                        placeholder="e.g., Acute Viral Upper Respiratory Infection"
-                        className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-teal-500"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                        Medicines &amp; Dosage Instructions
-                      </label>
-                      <textarea
-                        rows={4}
-                        required
-                        value={rxNotes}
-                        onChange={(e) => setRxNotes(e.target.value)}
-                        placeholder="1. Tab. Paracetamol 500mg — 1 tab every 8 hours after meals..."
-                        className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-teal-500"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                        Follow-Up Message
-                      </label>
-                      <input
-                        type="text"
-                        value={followUp}
-                        onChange={(e) => setFollowUp(e.target.value)}
-                        placeholder="e.g., Follow up in 7 days if symptoms persist"
-                        className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-teal-500"
-                      />
-                    </div>
-                    <div className="pt-1 flex justify-end">
-                      <button
-                        type="submit"
-                        disabled={submittingRx}
-                        className="px-5 py-2.5 bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white text-xs font-semibold rounded-xl shadow-xs transition"
-                      >
-                        {submittingRx
-                          ? "Submitting…"
-                          : "Submit Prescription & Complete Visit"}
-                      </button>
-                    </div>
-                  </form>
-                )}
-              </div>
-
-              {/* Medical Reports Section */}
-              <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-6 space-y-4">
-                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                   <div>
-                    <h4 className="font-bold text-slate-900 text-base">Medical Reports</h4>
-                    <p className="text-xs text-slate-500">
-                      Patient-uploaded reports and doctor clinical attachments
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
+                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                      Selected Follow-Up Message (Included in Prescription)
+                    </label>
                     <input
                       type="text"
-                      value={reportTitle}
-                      onChange={(e) => setReportTitle(e.target.value)}
-                      placeholder="Report title (optional)"
-                      className="px-3 py-2 border border-slate-200 rounded-xl text-xs focus:outline-none focus:border-teal-500"
+                      value={followUp}
+                      onChange={(e) => setFollowUp(e.target.value)}
+                      placeholder="Choose from the list above or add a new option to the list..."
+                      className="w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-teal-500"
                     />
-                    <input
-                      ref={fileInputRef}
-                      type="file"
-                      multiple
-                      accept=".pdf,image/jpeg,image/png"
-                      onChange={(e) => {
-                        const selected = Array.from(e.target.files ?? []);
-                        if (selected.length > 0) {
-                          setReportFiles((prev) => [...prev, ...selected]);
-                        }
-                      }}
-                      className="sr-only"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => fileInputRef.current?.click()}
-                      disabled={uploadingReport}
-                      className="inline-flex items-center gap-1.5 px-3 py-2 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold rounded-xl transition whitespace-nowrap"
-                    >
-                      <Paperclip className="w-3.5 h-3.5" />
-                      <span>Choose Files</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleAttachButtonClick}
-                      disabled={uploadingReport}
-                      className="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-semibold rounded-xl transition whitespace-nowrap"
-                    >
-                      {uploadingReport
-                        ? "Uploading…"
-                        : reportFiles.length > 0
-                          ? `Upload (${reportFiles.length})`
-                          : "+ Attach Report"}
-                    </button>
                   </div>
                 </div>
 
-                {reportFiles.length > 0 && (
-                  <div className="flex flex-wrap gap-2">
-                    {reportFiles.map((file, idx) => (
-                      <span
-                        key={`${file.name}-${idx}`}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-teal-50 border border-teal-200/80 text-xs text-teal-800"
-                      >
-                        <FileText className="w-3.5 h-3.5 shrink-0" />
-                        <span className="truncate max-w-[200px]">{file.name}</span>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setReportFiles((prev) => prev.filter((_, i) => i !== idx))
-                          }
-                          aria-label={`Remove ${file.name}`}
-                          className="text-teal-700 hover:text-teal-950"
-                        >
-                          <X className="w-3.5 h-3.5" />
-                        </button>
-                      </span>
-                    ))}
+                <div className="pt-1 flex justify-end">
+                  <button
+                    type="submit"
+                    disabled={submittingRx}
+                    className="px-5 py-2.5 bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white text-xs font-semibold rounded-xl shadow-xs transition"
+                  >
+                    {submittingRx
+                      ? "Submitting…"
+                      : "Submit Prescription & Complete Visit"}
+                  </button>
+                </div>
+              </form>
+            )}
+          </section>
+
+          {/* 4. Medical Reports Section */}
+          <section className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-6 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+              <div>
+                <h4 className="font-bold text-slate-900 text-base">Medical Reports</h4>
+                <p className="text-xs font-medium text-slate-600 mt-0.5">
+                  Patient-uploaded reports and doctor clinical attachments
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="text"
+                  value={reportTitle}
+                  onChange={(e) => setReportTitle(e.target.value)}
+                  placeholder="Report title (e.g., Chest X-Ray)"
+                  className="px-3 py-2 border border-slate-200 rounded-xl text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-teal-500"
+                />
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  multiple
+                  accept=".pdf,image/jpeg,image/png"
+                  onChange={(e) => {
+                    const selected = Array.from(e.target.files ?? []);
+                    if (selected.length > 0) {
+                      setReportFiles((prev) => [...prev, ...selected]);
+                    }
+                  }}
+                  className="sr-only"
+                />
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={uploadingReport}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold rounded-xl transition whitespace-nowrap"
+                >
+                  <Paperclip className="w-3.5 h-3.5" />
+                  <span>Choose Files</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleAttachButtonClick}
+                  disabled={uploadingReport}
+                  className="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-semibold rounded-xl transition whitespace-nowrap"
+                >
+                  {uploadingReport
+                    ? "Uploading…"
+                    : reportFiles.length > 0
+                      ? `Upload (${reportFiles.length})`
+                      : "+ Attach Report"}
+                </button>
+              </div>
+            </div>
+
+            {reportFiles.length > 0 && (
+              <div className="flex flex-wrap gap-2">
+                {reportFiles.map((file, idx) => (
+                  <span
+                    key={`${file.name}-${idx}`}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-teal-50 border border-teal-200/80 text-xs text-teal-800"
+                  >
+                    <FileText className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate max-w-[200px]">{file.name}</span>
+                    <button
+                      type="button"
+                      onClick={() => setReportFiles((prev) => prev.filter((_, i) => i !== idx))}
+                      aria-label={`Remove ${file.name}`}
+                      className="text-teal-700 hover:text-teal-950"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+
+            <div className="space-y-2.5">
+              {attachments.map((att) => (
+                <div
+                  key={att.id}
+                  className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 flex items-center justify-between gap-3"
+                >
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-slate-900 truncate">
+                      {att.title || att.filename}
+                    </p>
+                    <p className="text-xs font-medium text-slate-600 mt-0.5">
+                      {formatDateOnly(att.createdAt)} &bull; Uploaded by Patient &bull;{" "}
+                      {att.filename}
+                    </p>
                   </div>
-                )}
-
-                <div className="space-y-2.5">
-                  {attachments.map((att) => (
-                    <div
-                      key={att.id}
-                      className="p-3 rounded-xl bg-slate-50 border border-slate-200/70 flex items-center justify-between gap-3"
-                    >
-                      <div className="min-w-0">
-                        <p className="text-xs font-semibold text-slate-900 truncate">
-                          {att.title || att.filename}
-                        </p>
-                        <p className="text-[11px] text-slate-500 mt-0.5">
-                          {formatDateOnly(att.createdAt)} &bull; Uploaded by Patient &bull;{" "}
-                          {att.filename}
-                        </p>
-                      </div>
-                      {att.status === "ready" ? (
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => void handleAttachmentAction(att.id, att.filename, "view")}
-                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-100 px-2.5 py-1 rounded-lg"
-                          >
-                            <Eye className="w-3 h-3" />
-                            <span>View</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void handleAttachmentAction(att.id, att.filename, "download")
-                            }
-                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-teal-700 bg-teal-50 hover:bg-teal-100 px-2.5 py-1 rounded-lg"
-                          >
-                            <Download className="w-3 h-3" />
-                            <span>Download</span>
-                          </button>
-                        </div>
-                      ) : (
-                        <span className="text-[11px] font-semibold text-slate-500 bg-slate-100 px-2.5 py-1 rounded-lg shrink-0">
-                          {att.status}
-                        </span>
-                      )}
+                  {att.status === "ready" ? (
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => void handleAttachmentAction(att.id, att.filename, "view")}
+                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-100 px-2.5 py-1 rounded-lg"
+                      >
+                        <Eye className="w-3 h-3" />
+                        <span>View</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void handleAttachmentAction(att.id, att.filename, "download")
+                        }
+                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-teal-700 bg-teal-50 hover:bg-teal-100 px-2.5 py-1 rounded-lg"
+                      >
+                        <Download className="w-3 h-3" />
+                        <span>Download</span>
+                      </button>
                     </div>
-                  ))}
-
-                  {documents.map((doc) => (
-                    <div
-                      key={doc.id}
-                      className="p-3 rounded-xl bg-slate-50 border border-slate-200/70 flex items-center justify-between gap-3"
-                    >
-                      <div className="min-w-0">
-                        <p className="text-xs font-semibold text-slate-900 truncate">
-                          {doc.title}
-                        </p>
-                        <p className="text-[11px] text-slate-500 mt-0.5">
-                          {formatDateOnly(doc.created_at)} &bull; {doc.clinic_name} &bull;{" "}
-                          {doc.original_filename}
-                        </p>
-                      </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            void handleDocumentAction(doc.id, doc.original_filename, "view")
-                          }
-                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-100 px-2.5 py-1 rounded-lg"
-                        >
-                          <Eye className="w-3 h-3" />
-                          <span>View</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            void handleDocumentAction(doc.id, doc.original_filename, "download")
-                          }
-                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-teal-700 bg-teal-50 hover:bg-teal-100 px-2.5 py-1 rounded-lg"
-                        >
-                          <Download className="w-3 h-3" />
-                          <span>Download</span>
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-
-                  {attachments.length === 0 && documents.length === 0 && (
-                    <p className="text-xs text-slate-400">No medical reports uploaded yet.</p>
+                  ) : (
+                    <span className="text-[11px] font-semibold text-slate-600 bg-slate-100 px-2.5 py-1 rounded-lg shrink-0">
+                      {att.status}
+                    </span>
                   )}
                 </div>
-              </div>
-            </>
-          )}
-        </div>
-      </div>
+              ))}
+
+              {documents.map((doc) => (
+                <div
+                  key={doc.id}
+                  className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 flex items-center justify-between gap-3"
+                >
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-slate-900 truncate">{doc.title}</p>
+                    <p className="text-xs font-medium text-slate-600 mt-0.5">
+                      {formatDateOnly(doc.created_at)} &bull; {doc.clinic_name} &bull;{" "}
+                      {doc.original_filename}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void handleDocumentAction(doc.id, doc.original_filename, "view")
+                      }
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-100 px-2.5 py-1 rounded-lg"
+                    >
+                      <Eye className="w-3 h-3" />
+                      <span>View</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void handleDocumentAction(doc.id, doc.original_filename, "download")
+                      }
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-teal-700 bg-teal-50 hover:bg-teal-100 px-2.5 py-1 rounded-lg"
+                    >
+                      <Download className="w-3 h-3" />
+                      <span>Download</span>
+                    </button>
+                  </div>
+                </div>
+              ))}
+
+              {attachments.length === 0 && documents.length === 0 && (
+                <p className="text-xs font-medium text-slate-600">
+                  No medical reports uploaded yet.
+                </p>
+              )}
+            </div>
+          </section>
+        </>
+      )}
 
       {/* Prescription Viewer Modal */}
       {modalRx && (
@@ -899,7 +1073,7 @@ function PatientConsultationView() {
             <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
               <div>
                 <h3 className="font-bold text-slate-900 text-lg">Prescription</h3>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs font-medium text-slate-600">
                   {activeEntry?.displayName || modalRx.patientName} &bull; {modalRx.clinicName} &bull;{" "}
                   {formatDateOnly(modalRx.visitAt)}
                 </p>
@@ -907,7 +1081,7 @@ function PatientConsultationView() {
               <button
                 type="button"
                 onClick={() => setModalRx(null)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100"
+                className="p-1.5 rounded-lg text-slate-500 hover:text-slate-700 hover:bg-slate-100"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -916,28 +1090,26 @@ function PatientConsultationView() {
             <div className="p-6 space-y-4 max-h-[75vh] overflow-y-auto text-sm">
               <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/70 flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <p className="text-[11px] font-semibold text-slate-400 uppercase">Patient</p>
+                  <p className="text-[11px] font-semibold text-slate-500 uppercase">Patient</p>
                   <p className="font-semibold text-slate-900">
                     {activeEntry?.displayName || modalRx.patientName}
                   </p>
                 </div>
                 <div className="text-right">
-                  <p className="text-[11px] font-semibold text-slate-400 uppercase">Date</p>
-                  <p className="font-semibold text-slate-800">
-                    {formatDateOnly(modalRx.visitAt)}
-                  </p>
+                  <p className="text-[11px] font-semibold text-slate-500 uppercase">Date</p>
+                  <p className="font-semibold text-slate-800">{formatDateOnly(modalRx.visitAt)}</p>
                 </div>
               </div>
 
               <div className="p-5 rounded-xl bg-slate-50 border border-slate-200/70 space-y-3">
                 <div>
-                  <p className="text-[11px] font-semibold text-slate-400 uppercase">Diagnosis</p>
+                  <p className="text-[11px] font-semibold text-slate-500 uppercase">Diagnosis</p>
                   <p className="font-semibold text-slate-900">
                     {modalRx.diagnosis || modalRx.patientSummary || "Clinical consultation"}
                   </p>
                 </div>
                 <div>
-                  <p className="text-[11px] font-semibold text-slate-400 uppercase">
+                  <p className="text-[11px] font-semibold text-slate-500 uppercase">
                     Medicines &amp; Instructions
                   </p>
                   <p className="text-slate-800 whitespace-pre-line">
@@ -946,9 +1118,7 @@ function PatientConsultationView() {
                 </div>
                 {modalRx.followUpInstructions && (
                   <div className="pt-2 border-t border-slate-200/70">
-                    <p className="text-[11px] font-semibold text-slate-400 uppercase">
-                      Follow-Up
-                    </p>
+                    <p className="text-[11px] font-semibold text-slate-500 uppercase">Follow-Up</p>
                     <p className="text-slate-700">{modalRx.followUpInstructions}</p>
                   </div>
                 )}
@@ -967,7 +1137,7 @@ function PatientConsultationView() {
               <button
                 type="button"
                 onClick={() => window.print()}
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-teal-600 hover:bg-teal-700 rounded-xl shadow-xs transition"
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-xl shadow-xs transition"
               >
                 <Printer className="w-3.5 h-3.5" />
                 <span>Print</span>
