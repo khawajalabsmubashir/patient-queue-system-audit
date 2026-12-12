@@ -288,40 +288,53 @@ export function DoctorHomeOverview() {
       </div>
 
       {/* Top Row: 2 Stacked KPI Cards on Left + Clinic Distribution on Right */}
+      {(() => {
+        const clinicCount = activeClinics.length;
+        const kpiIconBox =
+          clinicCount >= 5 ? "w-14 h-14 mb-3.5" : clinicCount >= 3 ? "w-12 h-12 mb-3" : "w-11 h-11 mb-2.5";
+        const kpiIcon =
+          clinicCount >= 5 ? "w-7 h-7" : clinicCount >= 3 ? "w-6 h-6" : "w-5 h-5";
+        const kpiLabel =
+          clinicCount >= 5 ? "text-sm" : clinicCount >= 3 ? "text-xs sm:text-sm" : "text-xs";
+        const kpiValue =
+          clinicCount >= 5
+            ? "text-5xl"
+            : clinicCount >= 3
+              ? "text-4xl sm:text-[2.75rem]"
+              : "text-3xl";
+        const kpiSub =
+          clinicCount >= 5 ? "text-base" : clinicCount >= 3 ? "text-sm sm:text-base" : "text-sm";
+        return (
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
         <div className="lg:col-span-5 flex flex-col gap-5">
-          <div className="flex-1 bg-card p-6 rounded-2xl border border-border shadow-xs flex items-start justify-between gap-4">
-            <div className="min-w-0">
-              <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                Today&apos;s Appointments
-              </p>
-              <p className="text-3xl font-bold text-foreground mt-2 leading-none tabular-nums">
-                {todaysAppointments.length}
-              </p>
-              <p className="mt-2 text-sm font-medium text-muted-foreground">
-                Scheduled for {formatDateOnly(todayKey)}
-              </p>
+          <div className="flex-1 bg-card p-6 rounded-2xl border border-border shadow-xs flex flex-col items-center justify-center text-center">
+            <div className={`${kpiIconBox} rounded-xl bg-primary-soft text-primary flex items-center justify-center shrink-0`}>
+              <CalendarCheck className={kpiIcon} />
             </div>
-            <div className="w-11 h-11 rounded-xl bg-primary-soft text-primary flex items-center justify-center shrink-0">
-              <CalendarCheck className="w-5 h-5" />
-            </div>
+            <p className={`${kpiLabel} font-semibold text-muted-foreground uppercase tracking-wider`}>
+              Today&apos;s Appointments
+            </p>
+            <p className={`${kpiValue} font-bold text-foreground mt-2 leading-none tabular-nums`}>
+              {todaysAppointments.length}
+            </p>
+            <p className={`${kpiSub} mt-2.5 font-medium text-muted-foreground`}>
+              Scheduled for {formatDateOnly(todayKey)}
+            </p>
           </div>
 
-          <div className="flex-1 bg-card p-6 rounded-2xl border border-border shadow-xs flex items-start justify-between gap-4">
-            <div className="min-w-0">
-              <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                Total Appointments
-              </p>
-              <p className="text-3xl font-bold text-foreground mt-2 leading-none tabular-nums">
-                {todayAndUpcomingAppointments.length}
-              </p>
-              <p className="mt-2 text-sm font-medium text-muted-foreground">
-                Today and upcoming appointments
-              </p>
+          <div className="flex-1 bg-card p-6 rounded-2xl border border-border shadow-xs flex flex-col items-center justify-center text-center">
+            <div className={`${kpiIconBox} rounded-xl bg-primary-soft text-primary flex items-center justify-center shrink-0`}>
+              <Layers className={kpiIcon} />
             </div>
-            <div className="w-11 h-11 rounded-xl bg-primary-soft text-primary flex items-center justify-center shrink-0">
-              <Layers className="w-5 h-5" />
-            </div>
+            <p className={`${kpiLabel} font-semibold text-muted-foreground uppercase tracking-wider`}>
+              Total Appointments
+            </p>
+            <p className={`${kpiValue} font-bold text-foreground mt-2 leading-none tabular-nums`}>
+              {todayAndUpcomingAppointments.length}
+            </p>
+            <p className={`${kpiSub} mt-2.5 font-medium text-muted-foreground`}>
+              Today and upcoming appointments
+            </p>
           </div>
         </div>
 
@@ -392,6 +405,8 @@ export function DoctorHomeOverview() {
           </div>
         </div>
       </div>
+        );
+      })()}
 
       {/* Today's Appointments Table */}
       <div className="bg-card rounded-2xl border border-border shadow-xs overflow-hidden">

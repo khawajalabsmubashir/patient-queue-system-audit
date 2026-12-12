@@ -359,7 +359,13 @@ export function PatientDashboardView() {
     patient.data?.fullName ||
     "Patient";
   const detailDob = detailContext?.dateOfBirth ?? patient.data?.dateOfBirth ?? null;
-  const detailAge = ageOnDate(detailDob, today);
+  const profileAge = ageOnDate(detailDob, today);
+  const detailAge =
+    detailContext?.patientAge !== null && detailContext?.patientAge !== undefined
+      ? detailContext.patientAge
+      : profileAge !== null && profileAge > 0
+        ? profileAge
+        : null;
   const detailScheduledAt = detailContext?.scheduledAt ?? detailAppointment?.scheduledAt ?? "";
   const detailNotes =
     detailContext?.patientNotes || detailContext?.reason || detailAppointment?.reason || "";
@@ -590,19 +596,23 @@ export function PatientDashboardView() {
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-base font-semibold text-slate-900 leading-snug">
-                Follow-up:{" "}
                 {latestFollowup ? (
-                  latestFollowup.follow_up_date ? (
-                    <span className="tabular">
-                      {formatDateOnly(String(latestFollowup.follow_up_date).slice(0, 10))}
-                    </span>
-                  ) : (
-                    <span>Recommended</span>
-                  )
+                  <>
+                    Follow-up:{" "}
+                    {latestFollowup.follow_up_date ? (
+                      <span className="tabular">
+                        {formatDateOnly(String(latestFollowup.follow_up_date).slice(0, 10))}
+                      </span>
+                    ) : (
+                      <span>Recommended</span>
+                    )}
+                  </>
                 ) : !summary.data && !summary.error ? (
-                  <span className="font-normal text-slate-500">Checking…</span>
+                  <>
+                    Follow-up <span className="font-normal text-slate-500">Checking…</span>
+                  </>
                 ) : (
-                  <span className="font-normal text-slate-500">None scheduled</span>
+                  "Follow-up"
                 )}
               </p>
               {latestFollowup && (

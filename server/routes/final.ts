@@ -515,8 +515,11 @@ export function finalRoutes(db: Database, notify: Notify, recoveryOtp: RecoveryO
             .filter((x) => {
               if (x.status === "completed") return false;
               if (clinicFilter && x["clinic_id"] !== clinicFilter) return false;
+              const visitMs = Date.parse(String(x["visit_at"]));
               const newerCompleted = visits.some(
-                (v) => v.clinic_id === x["clinic_id"] && String(v.visit_at) > String(x["visit_at"]),
+                (v) =>
+                  v.clinic_id === x["clinic_id"] &&
+                  Date.parse(String(v.visit_at)) > visitMs,
               );
               if (newerCompleted) return false;
               const fDate = x["follow_up_date"] ? String(x["follow_up_date"]).slice(0, 10) : "";
@@ -524,10 +527,11 @@ export function finalRoutes(db: Database, notify: Notify, recoveryOtp: RecoveryO
               return true;
             })
             .map((x) => {
+              const visitDay = new Date(Date.parse(String(x["visit_at"]))).toISOString().slice(0, 16);
               const hasBookedAppt = appts.some(
                 (a) =>
                   String(a["clinic_id"]) === String(x["clinic_id"]) &&
-                  String(a["scheduled_at"]) >= String(x["visit_at"]).slice(0, 16),
+                  String(a["scheduled_at"]) >= visitDay,
               );
               return hasBookedAppt && x.status === "pending" ? { ...x, status: "booked" } : x;
             });

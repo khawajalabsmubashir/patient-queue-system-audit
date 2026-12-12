@@ -8,7 +8,6 @@ import {
   LogOut,
   Menu,
   ShieldCheck,
-  Stethoscope,
 } from "lucide-react";
 import { ProtectedRoute } from "@/components/protected-route";
 import { useClinicalData, prefetchClinicalData } from "@/components/clinical";
@@ -62,7 +61,17 @@ function MedFlowBrand() {
   return (
     <div className="flex min-w-0 items-center gap-2.5">
       <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary text-primary-foreground shadow-xs">
-        <Stethoscope className="size-5" aria-hidden="true" />
+        <svg
+          viewBox="0 0 24 24"
+          className="size-5"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2.4"
+          strokeLinecap="round"
+          aria-hidden="true"
+        >
+          <path d="M12 5v14M5 12h14" />
+        </svg>
       </div>
       <div className="min-w-0">
         <span className="block min-w-0 truncate text-base font-bold leading-tight tracking-tight text-foreground">

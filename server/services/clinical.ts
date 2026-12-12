@@ -586,7 +586,24 @@ export async function saveVisit(db: Database, id: string, input: unknown, comple
         c.releaseDiagnosis ? 1 : 0,
         c.treatmentPlan,
         c.followUpInstructions,
-        c.followUpDate,
+        (() => {
+          if (c.followUpDate) return c.followUpDate;
+          const clean = (c.followUpInstructions || "").trim();
+          if (!clean) return null;
+          const base = str(e, "visit_at").slice(0, 10) || patientToday();
+          const addDays = (n: number) => {
+            const d = new Date(base + "T12:00:00Z");
+            d.setUTCDate(d.getUTCDate() + n);
+            return d.toISOString().slice(0, 10);
+          };
+          const dm = clean.match(/(\d+)\s*days?\b/i);
+          if (dm?.[1]) return addDays(Number(dm[1]));
+          const wm = clean.match(/(\d+)\s*weeks?\b/i);
+          if (wm?.[1]) return addDays(Number(wm[1]) * 7);
+          const mm = clean.match(/(\d+)\s*months?\b/i);
+          if (mm?.[1]) return addDays(Number(mm[1]) * 30);
+          return null;
+        })(),
         c.privateNotes,
         c.patientSummary,
         complete ? "completed" : "in_progress",
