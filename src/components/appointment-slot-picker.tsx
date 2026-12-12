@@ -1,9 +1,60 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Calendar, ChevronLeft, ChevronRight, Clock } from "lucide-react";
 import { api } from "@/api/client";
-import { Field, Btn } from "@/components/qc";
-import { SelectField } from "@/components/form-controls";
-import { friendlyError } from "@/services/errors";
+import { Btn } from "@/components/qc";
+import { formatTime12h } from "@/domain/date-format";
 import { clinicToday } from "@/lib/appointment-time";
+import { friendlyError } from "@/services/errors";
+
+const DAY_HEADERS = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"] as const;
+const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
+const MONTH_NAMES = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+] as const;
+
+function parseDayKey(dayKey: string): { year: number; month: number; date: number } {
+  const [y, m, d] = dayKey.split("-").map(Number);
+  return {
+    year: y || 2026,
+    month: (m || 1) - 1,
+    date: d || 1,
+  };
+}
+
+function toDayKey(year: number, monthZeroBased: number, day: number): string {
+  const mm = String(monthZeroBased + 1).padStart(2, "0");
+  const dd = String(day).padStart(2, "0");
+  return `${year}-${mm}-${dd}`;
+}
+
+function formatDisplayDate(dayKey: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dayKey)) return "Select date";
+  const [y, m, d] = dayKey.split("-");
+  return `${m}/${d}/${y}`;
+}
+
+function findNextOpenDay(startKey: string, workingDays: number[]): string {
+  if (!workingDays.length) return startKey;
+  const start = new Date(startKey + "T12:00:00Z");
+  for (let i = 0; i < 60; i++) {
+    const candidate = new Date(start.getTime() + i * 86_400_000);
+    if (workingDays.includes(candidate.getUTCDay())) {
+      return candidate.toISOString().slice(0, 10);
+    }
+  }
+  return startKey;
+}
 
 export function AppointmentSlotPicker({
   clinicId,
@@ -18,90 +69,236 @@ export function AppointmentSlotPicker({
   refresh?: number;
   variant?: "default" | "portal";
 }) {
-  const timeId = useId();
-  const [day, setDay] = useState(defaultValue.slice(0, 10) || clinicToday());
-  const [value, setValue] = useState("");
-  const [slots, setSlots] = useState<{ value: string; label: string }[] | null>(null);
-  const [workingDays, setWorkingDays] = useState<number[]>([]);
+  const todayKey = clinicToday();
+  const initialDay = defaultValue.slice(0, 10) || todayKey;
+  const [day, setDay] = useState(initialDay);
+  const [calendarOpen, setCalendarOpen] = useState(false);
+  const [viewYear, setViewYear] = useState(() => parseDayKey(initialDay).year);
+  const [viewMonth, setViewMonth] = useState(() => parseDayKey(initialDay).month);
+
+  const [workingDays, setWorkingDays] = useState<number[] | null>(null);
+  const [openingTime, setOpeningTime] = useState("");
+  const [closingTime, setClosingTime] = useState("");
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
+  const popoverRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!calendarOpen) return;
+    const handleClickOutside = (e: MouseEvent) => {
+      if (popoverRef.current && !popoverRef.current.contains(e.target as Node)) {
+        setCalendarOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, [calendarOpen]);
 
   useEffect(() => {
     const controller = new AbortController();
-    setSlots(null);
-    setValue("");
+    setWorkingDays(null);
+    setOpeningTime("");
+    setClosingTime("");
     setError("");
-    if (!clinicId || clinicId === "all" || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return;
-    void api<{ slots: { value: string; label: string }[]; workingDays?: number[] }>(
-      `/appointments/available-slots?clinicId=${encodeURIComponent(clinicId)}&date=${encodeURIComponent(day)}${exclude ? "&exclude=" + encodeURIComponent(exclude) : ""}`,
+    if (!clinicId || clinicId === "all") return;
+    const queryDate = /^\d{4}-\d{2}-\d{2}$/.test(day) ? day : todayKey;
+    void api<{
+      slots: { value: string; label: string }[];
+      workingDays?: number[];
+      openingTime?: string;
+      closingTime?: string;
+    }>(
+      `/appointments/available-slots?clinicId=${encodeURIComponent(clinicId)}&date=${encodeURIComponent(queryDate)}${exclude ? "&exclude=" + encodeURIComponent(exclude) : ""}`,
       { signal: controller.signal },
     )
       .then((data) => {
         if (controller.signal.aborted) return;
-        setSlots(data.slots);
-        setWorkingDays(data.workingDays ?? []);
-        if (data.slots.some((s) => s.value === defaultValue)) setValue(defaultValue);
+        const wDays = data.workingDays ?? [];
+        setWorkingDays(wDays);
+        setOpeningTime(data.openingTime ?? "");
+        setClosingTime(data.closingTime ?? "");
+        if (wDays.length > 0 && /^\d{4}-\d{2}-\d{2}$/.test(queryDate)) {
+          const wd = new Date(queryDate + "T12:00:00Z").getUTCDay();
+          if (queryDate < todayKey || !wDays.includes(wd)) {
+            const nextOpen = findNextOpenDay(todayKey, wDays);
+            setDay(nextOpen);
+            const parsed = parseDayKey(nextOpen);
+            setViewYear(parsed.year);
+            setViewMonth(parsed.month);
+          }
+        }
       })
       .catch((e) => {
         if (!controller.signal.aborted) setError(friendlyError(e));
       });
     return () => controller.abort();
-  }, [clinicId, day, exclude, defaultValue, refresh, attempt]);
+  }, [clinicId, day, exclude, refresh, attempt, todayKey]);
+
+  const calendarCells = useMemo(() => {
+    const firstDayOfMonth = new Date(Date.UTC(viewYear, viewMonth, 1)).getUTCDay();
+    const daysInMonth = new Date(Date.UTC(viewYear, viewMonth + 1, 0)).getUTCDate();
+    const cells: ({ key: string; dayNum: number; weekday: number; open: boolean } | null)[] = [];
+    for (let i = 0; i < firstDayOfMonth; i++) cells.push(null);
+    for (let d = 1; d <= daysInMonth; d++) {
+      const key = toDayKey(viewYear, viewMonth, d);
+      const weekday = new Date(Date.UTC(viewYear, viewMonth, d)).getUTCDay();
+      const isWorking = !workingDays || workingDays.length === 0 || workingDays.includes(weekday);
+      const isNotPast = key >= todayKey;
+      cells.push({
+        key,
+        dayNum: d,
+        weekday,
+        open: isWorking && isNotPast,
+      });
+    }
+    return cells;
+  }, [viewYear, viewMonth, workingDays, todayKey]);
+
+  const goPrevMonth = () => {
+    if (viewMonth === 0) {
+      setViewYear((y) => y - 1);
+      setViewMonth(11);
+    } else {
+      setViewMonth((m) => m - 1);
+    }
+  };
+
+  const goNextMonth = () => {
+    if (viewMonth === 11) {
+      setViewYear((y) => y + 1);
+      setViewMonth(0);
+    } else {
+      setViewMonth((m) => m + 1);
+    }
+  };
 
   const isPortal = variant === "portal";
+  const scheduledAtValue =
+    day && openingTime && /^\d{4}-\d{2}-\d{2}$/.test(day) ? `${day}T${openingTime}` : "";
+  const timingLabel =
+    openingTime && closingTime
+      ? `${formatTime12h(openingTime)} – ${formatTime12h(closingTime)}`
+      : clinicId
+        ? "Loading…"
+        : "Select a clinic";
 
   return (
     <div className="space-y-2.5">
-      <div className={isPortal ? "grid grid-cols-1 gap-3 sm:grid-cols-2" : "space-y-3"}>
-        <Field
-          required
-          label={isPortal ? "Appointment Date *" : "Appointment date"}
-          type="date"
-          min={clinicToday()}
-          value={day}
-          onChange={(e) => setDay(e.target.value)}
-        />
-        <div className="block">
-          <label htmlFor={timeId} className="mb-1.5 block text-sm font-medium">
-            {isPortal ? "Preferred Time *" : "Available times"}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        {/* Appointment Date with Open-Days-Only Calendar */}
+        <div className="relative" ref={popoverRef}>
+          <label className="mb-1.5 block text-sm font-medium text-foreground">
+            {isPortal ? (
+              <>
+                Appointment Date <span className="text-destructive">*</span>
+              </>
+            ) : (
+              "Appointment Date"
+            )}
           </label>
-          <SelectField
-            id={timeId}
-            className="h-11 w-full rounded-lg border border-input bg-card px-3 text-sm"
-            name="scheduledAt"
-            aria-label={isPortal ? "Preferred Time" : "Available times"}
-            required
-            value={value}
-            onChange={(e) => setValue(e.target.value)}
-            disabled={!slots?.length}
+          <button
+            type="button"
+            disabled={!clinicId || clinicId === "all"}
+            onClick={() => {
+              const parsed = parseDayKey(day || todayKey);
+              setViewYear(parsed.year);
+              setViewMonth(parsed.month);
+              setCalendarOpen((o) => !o);
+            }}
+            className="flex h-11 w-full items-center justify-between rounded-xl border border-input bg-card px-3.5 text-sm font-medium text-foreground shadow-2xs transition hover:border-slate-300 focus:outline-none focus:border-ring disabled:opacity-50"
           >
-            <option value="">Choose a time</option>
-            {slots?.map((s) => (
-              <option key={s.value} value={s.value}>
-                {s.label}
-              </option>
-            ))}
-          </SelectField>
+            <span className="tabular-nums">{formatDisplayDate(day)}</span>
+            <Calendar className="size-4 text-slate-500 shrink-0" aria-hidden="true" />
+          </button>
+
+          {calendarOpen && (
+            <div className="absolute left-0 z-50 mt-1.5 w-72 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xl">
+              <div className="mb-3 flex items-center justify-between">
+                <button
+                  type="button"
+                  onClick={goPrevMonth}
+                  aria-label="Previous month"
+                  className="grid size-7 place-items-center rounded-lg text-slate-600 hover:bg-slate-100"
+                >
+                  <ChevronLeft className="size-4" />
+                </button>
+                <span className="text-sm font-bold text-slate-900">
+                  {MONTH_NAMES[viewMonth]} {viewYear}
+                </span>
+                <button
+                  type="button"
+                  onClick={goNextMonth}
+                  aria-label="Next month"
+                  className="grid size-7 place-items-center rounded-lg text-slate-600 hover:bg-slate-100"
+                >
+                  <ChevronRight className="size-4" />
+                </button>
+              </div>
+
+              <div className="grid grid-cols-7 gap-1 text-center mb-1.5">
+                {DAY_HEADERS.map((h) => (
+                  <span key={h} className="text-[11px] font-semibold text-slate-500 py-1">
+                    {h}
+                  </span>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-7 gap-1 text-center">
+                {calendarCells.map((cell, idx) => {
+                  if (!cell) return <span key={`empty-${idx}`} className="h-8" />;
+                  const isWorkingDay =
+                    !workingDays || workingDays.length === 0 || workingDays.includes(cell.weekday);
+                  if (!isWorkingDay) {
+                    return <span key={cell.key} className="h-8" aria-hidden="true" />;
+                  }
+                  const selected = cell.key === day;
+                  return (
+                    <button
+                      key={cell.key}
+                      type="button"
+                      disabled={!cell.open}
+                      onClick={() => {
+                        setDay(cell.key);
+                        setCalendarOpen(false);
+                      }}
+                      className={`h-8 w-full rounded-lg text-xs font-semibold transition ${
+                        selected
+                          ? "bg-teal-600 text-white shadow-2xs"
+                          : cell.open
+                            ? "text-slate-800 hover:bg-teal-50 hover:text-teal-700"
+                            : "text-slate-300 cursor-not-allowed"
+                      }`}
+                    >
+                      {cell.dayNum}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {workingDays && workingDays.length > 0 && (
+                <p className="mt-2.5 border-t border-slate-100 pt-2 text-[11px] font-medium text-slate-600 text-center">
+                  Open: {workingDays.map((d) => DAY_NAMES[d]).filter(Boolean).join(", ")}
+                </p>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Clinic Timing (Info only) */}
+        <div>
+          <div className="mb-1.5 flex items-center justify-between gap-2">
+            <span className="text-sm font-medium text-foreground">Clinic Timing</span>
+            <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
+              Info only
+            </span>
+          </div>
+          <div className="flex h-11 w-full items-center justify-between rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 text-sm font-medium text-slate-800">
+            <span className="truncate">{timingLabel}</span>
+            <Clock className="size-4 text-teal-600 shrink-0" aria-hidden="true" />
+          </div>
         </div>
       </div>
 
-      {!error && slots === null && (
-        <p role="status" className="text-xs text-muted-foreground">
-          Loading available times…
-        </p>
-      )}
-      {!error && slots?.length === 0 && (
-        <p role="status" className="text-xs text-muted-foreground">
-          {workingDays.length > 0 &&
-          /^\d{4}-\d{2}-\d{2}$/.test(day) &&
-          !workingDays.includes(new Date(day + "T12:00:00Z").getUTCDay())
-            ? `Clinic is closed on this day. Open on: ${workingDays
-                .map((d) => ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][d])
-                .filter(Boolean)
-                .join(", ")}.`
-            : "No appointments are available on this date."}
-        </p>
-      )}
       {error && (
         <div className="space-y-2">
           <p role="alert" className="text-sm text-destructive">
@@ -112,14 +309,15 @@ export function AppointmentSlotPicker({
           </Btn>
         </div>
       )}
-      <p className="text-xs text-muted-foreground">Clinic local time · Asia/Karachi</p>
+
+      <input type="hidden" name="scheduledAt" value={scheduledAtValue} />
       <input
         type="text"
         tabIndex={-1}
-        aria-label="Selected appointment time"
+        aria-label="Selected appointment date"
         className="sr-only"
         required
-        value={value}
+        value={scheduledAtValue}
         onChange={() => {}}
       />
     </div>

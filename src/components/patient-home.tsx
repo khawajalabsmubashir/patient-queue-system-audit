@@ -341,9 +341,38 @@ export function PatientDashboardView() {
 
   const displayedItems = showAll ? filteredItems : filteredItems.slice(0, 2);
 
-  // Latest follow-up guidance across clinics (server returns newest completed visit first)
+  // Latest follow-up guidance across clinics (server returns newest completed visit first, with fallback to completed visits)
   const followups = summary.data?.followups ?? [];
-  const latestFollowup = followups[0];
+  const latestFollowup: DashboardFollowUp | undefined = (() => {
+    if (followups.length > 0) return followups[0];
+    const completedVisits = [...(visitsRemote.data ?? [])]
+      .filter((v) => v.status === "completed")
+      .sort((a, b) => Date.parse(b.visitAt) - Date.parse(a.visitAt));
+    const staleCutoff = new Date(Date.now() - 14 * 86400_000).toISOString().slice(0, 10);
+    for (const v of completedVisits) {
+      if (!v.followUpDate && !v.followUpInstructions?.trim()) continue;
+      const newerAtClinic = completedVisits.some(
+        (other) => other.clinicId === v.clinicId && Date.parse(other.visitAt) > Date.parse(v.visitAt),
+      );
+      if (newerAtClinic) continue;
+      if (v.followUpDate && v.followUpDate < staleCutoff) continue;
+      const hasBooked = (appts.data ?? []).some(
+        (a) =>
+          a.clinicId === v.clinicId &&
+          !["cancelled", "completed", "no_show"].includes(a.status) &&
+          a.scheduledAt.slice(0, 10) >= today &&
+          a.scheduledAt >= v.visitAt.slice(0, 16),
+      );
+      return {
+        id: v.id,
+        clinic_name: v.clinicName,
+        follow_up_date: v.followUpDate ?? null,
+        instructions: v.followUpInstructions ?? "",
+        status: hasBooked ? "booked" : "pending",
+      };
+    }
+    return undefined;
+  })();
   const followupStatusLabel = latestFollowup
     ? latestFollowup.status === "pending"
       ? "Pending"

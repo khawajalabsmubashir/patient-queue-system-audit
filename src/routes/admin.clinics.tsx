@@ -265,12 +265,7 @@ function ClinicsAndSchedule() {
                         {formatTime12h(start)} – {formatTime12h(end)}
                       </span>
                     </div>
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-medium text-slate-600">Slot Duration</span>
-                      <span className="font-semibold text-slate-800">
-                        {slotMins} mins ({totalSlots} slots/day)
-                      </span>
-                    </div>
+
                   </div>
                 </div>
 
@@ -373,7 +368,7 @@ function ClinicsAndSchedule() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1.5">
                     Start Time
@@ -397,21 +392,6 @@ function ClinicsAndSchedule() {
                     onChange={(e) => setEndTime(e.target.value)}
                     className="h-10 w-full px-3.5 bg-slate-50/70 border border-slate-200 rounded-xl text-sm font-medium text-slate-800 shadow-2xs transition hover:border-slate-300 focus:bg-white focus:outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-500/15"
                   />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                    Slot (Mins)
-                  </label>
-                  <select
-                    value={slotDuration}
-                    onChange={(e) => setSlotDuration(e.target.value)}
-                    className="h-10 w-full px-3.5 bg-slate-50/70 border border-slate-200 rounded-xl text-sm font-medium text-slate-800 shadow-2xs transition hover:border-slate-300 focus:bg-white focus:outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-500/15"
-                  >
-                    <option value="15">15 mins</option>
-                    <option value="20">20 mins</option>
-                    <option value="30">30 mins</option>
-                    <option value="45">45 mins</option>
-                  </select>
                 </div>
               </div>
 

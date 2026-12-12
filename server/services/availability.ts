@@ -150,10 +150,13 @@ export async function availableSlots(db: Database, clinicId: string, day: string
     ),
   ]);
   const workingDays = Array.from(new Set(configuredWindows.map((w) => Number(w.weekday))));
-  if (onLeave) return { slots: [], slotMinutes, timezone: "Asia/Karachi", doctorId, workingDays };
+  const defaultWindow = configuredWindows[0];
+  const openingTime = defaultWindow?.start_time ?? clinic.opening_time;
+  const closingTime = defaultWindow?.end_time ?? clinic.closing_time;
+  if (onLeave) return { slots: [], slotMinutes, timezone: "Asia/Karachi", doctorId, workingDays, openingTime, closingTime };
   const dayWindows = configuredWindows.filter((w) => Number(w.weekday) === weekday);
   if (configuredWindows.length > 0 && dayWindows.length === 0) {
-    return { slots: [], slotMinutes, timezone: "Asia/Karachi", doctorId, workingDays };
+    return { slots: [], slotMinutes, timezone: "Asia/Karachi", doctorId, workingDays, openingTime, closingTime };
   }
   const windows =
     configuredWindows.length > 0
@@ -184,7 +187,9 @@ export async function availableSlots(db: Database, clinicId: string, day: string
       slots.push({ value, label: timeLabel(hhmm(start)) });
     }
   }
-  return { slots, slotMinutes, timezone: "Asia/Karachi", doctorId, workingDays };
+  const activeOpen = dayWindows[0]?.start_time ?? openingTime;
+  const activeClose = dayWindows[0]?.end_time ?? closingTime;
+  return { slots, slotMinutes, timezone: "Asia/Karachi", doctorId, workingDays, openingTime: activeOpen, closingTime: activeClose };
 }
 export async function validateAvailableSlot(
   db: Database,
@@ -192,13 +197,30 @@ export async function validateAvailableSlot(
   time: string,
   exclude = "",
 ) {
-  const result = await availableSlots(db, clinicId, time.slice(0, 10), exclude);
-  if (!result.slots.some((s) => s.value === time))
+  const day = time.slice(0, 10);
+  if (day < clinicDayKey()) {
+    throw new ApiError(400, "PAST_DATE", "Choose today or an upcoming date.");
+  }
+  const result = await availableSlots(db, clinicId, day, exclude);
+  const weekday = new Date(day + "T12:00:00Z").getUTCDay();
+  if (result.workingDays.length > 0 && !result.workingDays.includes(weekday)) {
     throw new ApiError(
       409,
-      "SLOT_TAKEN",
-      "This appointment time is unavailable or was just booked. Please choose another available time.",
+      "CLINIC_CLOSED",
+      "This clinic is closed on the selected day. Please choose an open working day.",
     );
+  }
+  const hhmmPart = time.slice(11, 16);
+  const openMins = minute(result.openingTime);
+  const closeMins = minute(result.closingTime);
+  const chosenMins = minute(hhmmPart);
+  if (chosenMins < openMins || chosenMins >= closeMins) {
+    throw new ApiError(
+      409,
+      "OUTSIDE_HOURS",
+      "Selected appointment time is outside clinic hours.",
+    );
+  }
   return { doctorId: result.doctorId, slotMinutes: result.slotMinutes };
 }
 export async function rememberSlot(
