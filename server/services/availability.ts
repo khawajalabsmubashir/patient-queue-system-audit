@@ -3,6 +3,7 @@ import { z } from "zod";
 import { atomic, many, one, type Database } from "../db/database.ts";
 import { ApiError } from "../middleware/auth.ts";
 import { audit } from "./operations.ts";
+import { clinicDayKey } from "../../src/domain/queue.js";
 
 const clock = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/);
 export const availabilityDate = z
