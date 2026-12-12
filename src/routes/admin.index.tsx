@@ -115,13 +115,24 @@ export function DoctorHomeOverview() {
       allApptsRemote.reload();
       clinicsRemote.reload();
     };
-    const timer = window.setInterval(() => {
+    const onVisible = () => {
       if (!document.hidden) reload();
-    }, 30000);
+    };
+    const timer = window.setInterval(onVisible, 5000);
     window.addEventListener("queuecare:updated", reload);
+    window.addEventListener("focus", reload);
+    document.addEventListener("visibilitychange", onVisible);
+    let bc: BroadcastChannel | null = null;
+    try {
+      bc = new BroadcastChannel("queuecare-sync");
+      bc.onmessage = reload;
+    } catch {}
     return () => {
       clearInterval(timer);
       window.removeEventListener("queuecare:updated", reload);
+      window.removeEventListener("focus", reload);
+      document.removeEventListener("visibilitychange", onVisible);
+      bc?.close();
     };
   }, []);
 

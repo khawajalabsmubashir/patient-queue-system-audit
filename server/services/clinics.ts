@@ -358,7 +358,11 @@ export async function createAppointment(
     const clinic = await clinicValue(db, clinicId);
     const previous = await one<{ id: string }>(
       db,
-      "SELECT id FROM appointments WHERE patient_id=? AND clinic_id=? AND scheduled_at=? AND status<>'cancelled'",
+      `SELECT a.id FROM appointments a
+       LEFT JOIN appointment_workflow w ON w.appointment_id=a.id
+       WHERE a.patient_id=? AND a.clinic_id=? AND a.scheduled_at=?
+         AND a.status NOT IN ('cancelled','completed')
+         AND COALESCE(w.status,a.status) NOT IN ('cancelled','completed','no_show')`,
       c.patientId,
       clinicId,
       c.scheduledAt,

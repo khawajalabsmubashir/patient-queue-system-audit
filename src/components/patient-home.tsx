@@ -416,8 +416,14 @@ export function PatientDashboardView() {
       setConfirmCancel(false);
       setStatusMessage("Appointment cancelled.");
       appts.reload();
+      summary.reload();
       window.dispatchEvent(new Event("queuecare:refresh"));
       window.dispatchEvent(new Event("queuecare:updated"));
+      try {
+        const bc = new BroadcastChannel("queuecare-sync");
+        bc.postMessage("updated");
+        bc.close();
+      } catch {}
     } catch (e) {
       setDetailError(friendlyError(e));
     } finally {
@@ -1278,6 +1284,11 @@ export function PatientDashboardView() {
                   summary.reload();
                   window.dispatchEvent(new Event("queuecare:refresh"));
                   window.dispatchEvent(new Event("queuecare:updated"));
+                  try {
+                    const bc = new BroadcastChannel("queuecare-sync");
+                    bc.postMessage("updated");
+                    bc.close();
+                  } catch {}
                 }
                 let failedUploads = 0;
                 if (files.length && apptId) {

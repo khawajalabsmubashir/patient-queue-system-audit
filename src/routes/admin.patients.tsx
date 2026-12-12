@@ -135,6 +135,32 @@ function PatientConsultationView() {
 
   const patients = patientsRemote.data ?? [];
 
+  useEffect(() => {
+    const reload = () => {
+      patientsRemote.reload();
+      recordRemote.reload();
+    };
+    const onVisible = () => {
+      if (!document.hidden) reload();
+    };
+    const timer = window.setInterval(onVisible, 5000);
+    window.addEventListener("queuecare:updated", reload);
+    window.addEventListener("focus", reload);
+    document.addEventListener("visibilitychange", onVisible);
+    let bc: BroadcastChannel | null = null;
+    try {
+      bc = new BroadcastChannel("queuecare-sync");
+      bc.onmessage = reload;
+    } catch {}
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("queuecare:updated", reload);
+      window.removeEventListener("focus", reload);
+      document.removeEventListener("visibilitychange", onVisible);
+      bc?.close();
+    };
+  }, []);
+
   // Match route search params to the right patient entry + appointment
   useEffect(() => {
     if (!patients.length) return;
