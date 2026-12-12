@@ -288,9 +288,9 @@ export function DoctorHomeOverview() {
       </div>
 
       {/* Top Row: 2 Stacked KPI Cards on Left + Clinic Distribution on Right */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
         <div className="lg:col-span-5 flex flex-col gap-5">
-          <div className="bg-card p-6 rounded-2xl border border-border shadow-xs flex items-center justify-between gap-4">
+          <div className="flex-1 bg-card p-6 rounded-2xl border border-border shadow-xs flex items-start justify-between gap-4">
             <div className="min-w-0">
               <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
                 Today&apos;s Appointments
@@ -307,7 +307,7 @@ export function DoctorHomeOverview() {
             </div>
           </div>
 
-          <div className="bg-card p-6 rounded-2xl border border-border shadow-xs flex items-center justify-between gap-4">
+          <div className="flex-1 bg-card p-6 rounded-2xl border border-border shadow-xs flex items-start justify-between gap-4">
             <div className="min-w-0">
               <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
                 Total Appointments

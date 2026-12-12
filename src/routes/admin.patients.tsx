@@ -536,12 +536,12 @@ function PatientConsultationView() {
     activeAppointment?.status === "completed" || Boolean(selectedCompletedVisit);
   const isAppointmentCancelled = activeAppointment?.status === "cancelled";
 
-  // Dropdown options: current appointment + past completed visits/appointments
+  // Dropdown options: today's, upcoming scheduled, and past completed appointments
   const dropdownAppointments = useMemo(() => {
     if (!activeEntry) return [];
     return activeEntry.appointments.filter(
       (a) =>
-        a.scheduledAt.slice(0, 10) === todayKey ||
+        a.scheduledAt.slice(0, 10) >= todayKey ||
         a.status === "completed" ||
         a.id === activeAppointment?.id,
     );
@@ -726,15 +726,7 @@ function PatientConsultationView() {
                     ))}
                   </select>
 
-                  {isAppointmentCompleted && selectedCompletedVisit && (
-                    <button
-                      type="button"
-                      onClick={() => setModalRx(selectedCompletedVisit)}
-                      className="px-3.5 py-2 text-xs font-semibold text-teal-700 bg-teal-50 hover:bg-teal-100 rounded-xl transition whitespace-nowrap"
-                    >
-                      View Prescription
-                    </button>
-                  )}
+
                 </div>
               )}
             </div>
@@ -1116,10 +1108,13 @@ function PatientConsultationView() {
                     {formatVisitRxText(modalRx) || "No medicines recorded."}
                   </p>
                 </div>
-                {modalRx.followUpInstructions && (
+                {(modalRx.followUpInstructions || modalRx.followUpDate) && (
                   <div className="pt-2 border-t border-slate-200/70">
                     <p className="text-[11px] font-semibold text-slate-500 uppercase">Follow-Up</p>
-                    <p className="text-slate-700">{modalRx.followUpInstructions}</p>
+                    <p className="text-slate-700">
+                      {modalRx.followUpDate ? `${formatDateOnly(modalRx.followUpDate)}${modalRx.followUpInstructions ? " — " : ""}` : ""}
+                      {modalRx.followUpInstructions || (modalRx.followUpDate ? "Follow-up visit recommended." : "")}
+                    </p>
                   </div>
                 )}
               </div>

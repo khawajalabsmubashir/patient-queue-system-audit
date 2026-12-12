@@ -397,6 +397,14 @@ export async function startVisit(
         patientId,
         c.clinicId,
       );
+    else if (c.appointmentId)
+      token = await one<Row>(
+        db,
+        "SELECT t.* FROM tokens t JOIN daily_queues q ON q.id=t.queue_id WHERE t.appointment_id=? AND t.patient_id=? AND q.clinic_id=? AND t.status='serving'",
+        c.appointmentId,
+        patientId,
+        c.clinicId,
+      );
     else
       token = await one<Row>(
         db,
