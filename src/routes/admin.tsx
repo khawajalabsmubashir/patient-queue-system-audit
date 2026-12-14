@@ -264,37 +264,58 @@ function DoctorShell() {
               onNavigate={() => setMobileMenuOpen(false)}
             />
           </div>
-          <div className="mt-auto space-y-1.5 border-t border-border bg-muted/20 p-3">
-            <div className="flex items-center gap-3 px-2 py-2">
-              <div className="grid size-9 shrink-0 place-items-center rounded-full bg-primary text-xs font-bold text-primary-foreground shadow-xs">
-                {initials}
-              </div>
-              <div className="min-w-0">
-                <p className="truncate text-sm font-semibold text-foreground">{doctorName}</p>
-                <p className="truncate text-xs text-muted-foreground">
-                  {profile?.email || doctorSpecialty}
-                </p>
-              </div>
-            </div>
-            <Link
-              to="/admin/account"
-              onClick={() => setMobileMenuOpen(false)}
-              className="flex min-h-10 w-full items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium text-foreground transition hover:bg-muted"
-            >
-              <ShieldCheck className="size-4 shrink-0 text-primary" aria-hidden="true" />
-              <span>Profile &amp; Account</span>
-            </Link>
-            <button
-              type="button"
-              onClick={() => {
-                setMobileMenuOpen(false);
-                setConfirmLogout(true);
-              }}
-              className="flex min-h-10 w-full items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium text-destructive transition hover:bg-destructive/10"
-            >
-              <LogOut className="size-4 shrink-0" aria-hidden="true" />
-              <span>Sign Out</span>
-            </button>
+          <div className="mt-auto border-t border-border bg-muted/20 px-4 py-3">
+            <DropdownMenu modal={false}>
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  aria-label="Profile menu"
+                  className="flex w-full items-center gap-3 rounded-xl p-1.5 text-left transition hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <span className="grid size-9 shrink-0 place-items-center rounded-full bg-primary text-xs font-bold text-primary-foreground shadow-xs">
+                    {initials}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-semibold text-foreground">
+                      {doctorName}
+                    </span>
+                    <span className="block truncate text-xs text-muted-foreground">
+                      {profile?.email || doctorSpecialty}
+                    </span>
+                  </span>
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent side="top" align="start" className="w-64 rounded-xl p-1.5">
+                <DropdownMenuLabel className="px-2.5 py-2">
+                  <p className="truncate text-sm font-semibold text-foreground">{doctorName}</p>
+                  <p className="truncate text-xs font-normal text-muted-foreground">
+                    {profile?.email || doctorSpecialty}
+                  </p>
+                </DropdownMenuLabel>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem asChild>
+                  <Link
+                    to="/admin/account"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-sm"
+                  >
+                    <ShieldCheck className="size-4 text-primary" aria-hidden="true" />
+                    Profile &amp; Account
+                  </Link>
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  onSelect={() => {
+                    setMobileMenuOpen(false);
+                    setConfirmLogout(true);
+                  }}
+                  className="cursor-pointer rounded-lg px-2.5 py-2 text-sm font-medium text-destructive focus:bg-destructive/10 focus:text-destructive"
+                >
+                  <LogOut className="size-4" aria-hidden="true" />
+                  Sign Out
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
         </SheetContent>
       </Sheet>

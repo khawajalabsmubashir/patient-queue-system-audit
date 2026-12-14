@@ -997,25 +997,25 @@ function PatientConsultationView() {
               {attachments.map((att) => (
                 <div
                   key={att.id}
-                  className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5"
+                  className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
                 >
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex-1">
                     <p className="text-xs font-semibold text-slate-900 truncate">
                       {att.title || att.filename}
                     </p>
-                    <p className="text-xs font-medium text-slate-600 mt-0.5">
+                    <p className="text-xs font-medium text-slate-600 mt-0.5 truncate">
                       {formatDateOnly(att.createdAt)} &bull; Uploaded by Patient &bull;{" "}
                       {att.filename}
                     </p>
                   </div>
                   {att.status === "ready" ? (
-                    <div className="flex items-center gap-1.5 shrink-0">
+                    <div className="flex items-center justify-end gap-2 shrink-0 self-end sm:self-center">
                       <button
                         type="button"
                         onClick={() => void handleAttachmentAction(att.id, att.filename, "view")}
-                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-100 px-2.5 py-1 rounded-lg"
+                        className="inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-100 px-3 py-1.5 rounded-lg transition"
                       >
-                        <Eye className="w-3 h-3" />
+                        <Eye className="w-3.5 h-3.5" />
                         <span>View</span>
                       </button>
                       <button
@@ -1023,14 +1023,14 @@ function PatientConsultationView() {
                         onClick={() =>
                           void handleAttachmentAction(att.id, att.filename, "download")
                         }
-                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-teal-700 bg-teal-50 hover:bg-teal-100 px-2.5 py-1 rounded-lg"
+                        className="inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-teal-700 bg-teal-50 border border-teal-200/70 hover:bg-teal-100 px-3 py-1.5 rounded-lg transition"
                       >
-                        <Download className="w-3 h-3" />
+                        <Download className="w-3.5 h-3.5" />
                         <span>Download</span>
                       </button>
                     </div>
                   ) : (
-                    <span className="text-[11px] font-semibold text-slate-600 bg-slate-100 px-2.5 py-1 rounded-lg shrink-0">
+                    <span className="self-end sm:self-center text-[11px] font-semibold text-slate-600 bg-slate-100 px-2.5 py-1 rounded-lg shrink-0">
                       {att.status}
                     </span>
                   )}
@@ -1040,24 +1040,24 @@ function PatientConsultationView() {
               {documents.map((doc) => (
                 <div
                   key={doc.id}
-                  className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 flex items-center justify-between gap-3"
+                  className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
                 >
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex-1">
                     <p className="text-xs font-semibold text-slate-900 truncate">{doc.title}</p>
-                    <p className="text-xs font-medium text-slate-600 mt-0.5">
+                    <p className="text-xs font-medium text-slate-600 mt-0.5 truncate">
                       {formatDateOnly(doc.created_at)} &bull; {doc.clinic_name} &bull;{" "}
                       {doc.original_filename}
                     </p>
                   </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
+                  <div className="flex items-center justify-end gap-2 shrink-0 self-end sm:self-center">
                     <button
                       type="button"
                       onClick={() =>
                         void handleDocumentAction(doc.id, doc.original_filename, "view")
                       }
-                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-100 px-2.5 py-1 rounded-lg"
+                      className="inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-100 px-3 py-1.5 rounded-lg transition"
                     >
-                      <Eye className="w-3 h-3" />
+                      <Eye className="w-3.5 h-3.5" />
                       <span>View</span>
                     </button>
                     <button
@@ -1065,9 +1065,9 @@ function PatientConsultationView() {
                       onClick={() =>
                         void handleDocumentAction(doc.id, doc.original_filename, "download")
                       }
-                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-teal-700 bg-teal-50 hover:bg-teal-100 px-2.5 py-1 rounded-lg"
+                      className="inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-teal-700 bg-teal-50 border border-teal-200/70 hover:bg-teal-100 px-3 py-1.5 rounded-lg transition"
                     >
-                      <Download className="w-3 h-3" />
+                      <Download className="w-3.5 h-3.5" />
                       <span>Download</span>
                     </button>
                   </div>

@@ -328,7 +328,10 @@ export function NotificationCenter() {
 
   if (isMobile) {
     const mobileOverlay = open ? (
-      <div className="fixed inset-0 z-50 flex flex-col justify-end" role="presentation">
+      <div
+        className="fixed inset-0 z-50 flex flex-col justify-start px-3 pt-[4.25rem]"
+        role="presentation"
+      >
         <div
           className="fixed inset-0 bg-black/35 backdrop-blur-[1px]"
           aria-hidden="true"
@@ -337,11 +340,8 @@ export function NotificationCenter() {
         <section
           role="dialog"
           aria-label="Notifications"
-          className="relative z-10 flex max-h-[65dvh] w-full flex-col overflow-hidden rounded-t-2xl border-t border-border bg-card pb-[env(safe-area-inset-bottom)] shadow-2xl"
+          className="relative z-10 mx-auto flex max-h-[75dvh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-2xl animate-in fade-in-0 slide-in-from-top-3 duration-200"
         >
-          <div className="flex shrink-0 justify-center pt-2">
-            <span className="h-1 w-10 rounded-full bg-border" aria-hidden="true" />
-          </div>
           {panelBody}
         </section>
       </div>

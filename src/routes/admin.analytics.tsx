@@ -515,17 +515,17 @@ function PracticeAnalytics() {
 
       {/* Bottom Row: Clinic-Wise Capsule Breakdown & Weekly Patient Flow */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        <div className="lg:col-span-5 bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs flex flex-col justify-between">
-          <div className="flex items-center justify-between mb-3">
-            <div>
+        <div className="lg:col-span-5 bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs flex flex-col justify-between overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <div className="min-w-0">
               <h3 className="font-semibold text-slate-900 text-base">
                 Clinic-Wise Revenue (PKR)
               </h3>
-              <p className="text-[11px] text-slate-400">Gross income per clinic</p>
+              <p className="text-[11px] text-slate-500">Gross income per clinic</p>
             </div>
-            <span className="text-xs font-medium text-slate-400">{activeMonthLabel}</span>
+            <span className="text-xs font-medium text-slate-500 shrink-0">{activeMonthLabel}</span>
           </div>
-          <div className="h-44 flex items-end justify-around gap-4 pt-3 px-2">
+          <div className="h-44 flex items-end justify-between sm:justify-around gap-2 sm:gap-3 pt-3 px-1 overflow-x-auto">
             {clinicRows.map((c, idx) => {
               const heightPct = Math.max(Math.round((c.revenue / maxClinicRev) * 100), 24);
               const shortLabel = c.name.split(" ")[0] ?? c.name;
@@ -534,17 +534,17 @@ function PracticeAnalytics() {
               return (
                 <div
                   key={c.id}
-                  className="flex flex-col items-center gap-2 flex-1 max-w-[68px]"
+                  className="flex flex-col items-center gap-2 flex-1 min-w-[44px] max-w-[64px]"
                 >
-                  <div className="w-full h-40 flex items-end justify-center">
+                  <div className="w-full h-36 flex items-end justify-center">
                     <div
-                      className={`w-11 sm:w-12 ${color} rounded-2xl flex items-center justify-center text-white text-xs font-bold shadow-xs transition-all duration-500`}
+                      className={`w-full max-w-[42px] sm:max-w-[48px] ${color} rounded-2xl flex items-center justify-center text-white text-[11px] sm:text-xs font-bold shadow-xs transition-all duration-500`}
                       style={{ height: `${heightPct}%` }}
                     >
                       {revK}
                     </div>
                   </div>
-                  <span className="text-xs font-medium text-slate-500 truncate max-w-full">
+                  <span className="text-[11px] sm:text-xs font-medium text-slate-600 truncate max-w-full text-center">
                     {shortLabel}
                   </span>
                 </div>
