@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { AlertTriangle, Calendar, X } from "lucide-react";
 import {
@@ -143,6 +143,20 @@ function PracticeAnalytics() {
   const [expenseModalOpen, setExpenseModalOpen] = useState(false);
   const [expenseDraft, setExpenseDraft] = useState<Record<string, string>>({});
   const [savingExpenses, setSavingExpenses] = useState(false);
+
+  useEffect(() => {
+    if (!expenseModalOpen) return;
+    const root = document.documentElement;
+    const prevOverflow = document.body.style.overflow;
+    root.classList.add("dialog-scroll-locked");
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      if (!root.getAttribute("data-modal-lock-count")) {
+        root.classList.remove("dialog-scroll-locked");
+      }
+    };
+  }, [expenseModalOpen]);
 
   const clinics = (clinicsRemote.data ?? []).filter((c) => c.active !== false);
   const report = reportRemote.data;
@@ -715,7 +729,7 @@ function PracticeAnalytics() {
 
       {/* Update Monthly Clinic Expenses Modal */}
       {expenseModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4 overscroll-contain">
           <div className="bg-white rounded-2xl max-w-lg w-full shadow-xl border border-slate-200 overflow-hidden">
             <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
               <div>
@@ -731,7 +745,7 @@ function PracticeAnalytics() {
               </button>
             </div>
             <form onSubmit={handleSaveExpenses} className="p-6 space-y-4">
-              <div className="space-y-3 max-h-[60vh] overflow-y-auto">
+              <div className="space-y-3 max-h-[60vh] overflow-y-auto overscroll-contain">
                 {clinicRows.map((row) => (
                   <div
                     key={row.id}

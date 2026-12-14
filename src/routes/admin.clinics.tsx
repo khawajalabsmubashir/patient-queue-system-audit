@@ -48,6 +48,20 @@ function ClinicsAndSchedule() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
+  useEffect(() => {
+    if (!modalOpen) return;
+    const root = document.documentElement;
+    const prevOverflow = document.body.style.overflow;
+    root.classList.add("dialog-scroll-locked");
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      if (!root.getAttribute("data-modal-lock-count")) {
+        root.classList.remove("dialog-scroll-locked");
+      }
+    };
+  }, [modalOpen]);
+
   const clinics = (clinicsRemote.data ?? []).filter((c) => c.active !== false);
 
   useEffect(() => {
@@ -290,7 +304,7 @@ function ClinicsAndSchedule() {
 
       {/* Add / Edit Clinic & Schedule Modal */}
       {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4 overscroll-contain">
           <div className="bg-white rounded-2xl max-w-lg w-full shadow-xl border border-slate-200 overflow-hidden">
             <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
               <h3 className="font-bold text-slate-900 text-lg">
@@ -304,7 +318,7 @@ function ClinicsAndSchedule() {
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <form onSubmit={handleSave} className="p-6 space-y-4 max-h-[82vh] overflow-y-auto">
+            <form onSubmit={handleSave} className="p-6 space-y-4 max-h-[82vh] overflow-y-auto overscroll-contain">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">

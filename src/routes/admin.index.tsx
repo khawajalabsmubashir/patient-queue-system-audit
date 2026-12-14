@@ -306,19 +306,19 @@ export function DoctorHomeOverview() {
         const kpiIcon =
           clinicCount >= 5 ? "w-7 h-7" : clinicCount >= 3 ? "w-6 h-6" : "w-5 h-5";
         const kpiLabel =
-          clinicCount >= 5 ? "text-sm sm:text-base" : clinicCount >= 3 ? "text-xs sm:text-sm" : "text-xs";
+          clinicCount >= 5 ? "text-xs sm:text-sm" : clinicCount >= 3 ? "text-[11px] sm:text-xs" : "text-[11px]";
         const kpiValue =
           clinicCount >= 5
-            ? "text-5xl sm:text-6xl mt-3"
+            ? "text-5xl sm:text-6xl mt-2.5"
             : clinicCount >= 3
-              ? "text-4xl sm:text-[2.75rem] mt-2.5"
-              : "text-3xl mt-2";
+              ? "text-4xl sm:text-[2.75rem] mt-2"
+              : "text-3xl mt-1.5";
         const kpiSub =
           clinicCount >= 5
-            ? "text-base sm:text-lg mt-3"
+            ? "text-sm sm:text-[15px] mt-2.5"
             : clinicCount >= 3
-              ? "text-sm sm:text-base mt-2.5"
-              : "text-sm mt-2";
+              ? "text-xs sm:text-sm mt-2"
+              : "text-xs mt-1.5";
         return (
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
         <div className="lg:col-span-5 flex flex-col gap-5">
@@ -391,9 +391,7 @@ export function DoctorHomeOverview() {
                       : Math.max(Math.round((countToday / totalTodayCount) * 100), 4);
                   const barColor = BAR_COLORS[idx % BAR_COLORS.length] ?? "bg-primary";
                   const days = clinicDays[clinic.id] ?? [];
-                  const scheduleText = `${formatTime12h(clinic.openingTime)} – ${formatTime12h(clinic.closingTime)}${
-                    days.length ? ` • ${days.join(", ")}` : ""
-                  }`;
+                  const timingText = `${formatTime12h(clinic.openingTime)} – ${formatTime12h(clinic.closingTime)}`;
 
                   return (
                     <div key={clinic.id} className="group">
@@ -402,9 +400,14 @@ export function DoctorHomeOverview() {
                           <span className="text-sm font-semibold text-foreground block truncate">
                             {clinic.name}
                           </span>
-                          <span className="text-xs font-medium text-muted-foreground block mt-0.5">
-                            {scheduleText}
+                          <span className="text-xs font-medium text-muted-foreground block mt-0.5 tabular-nums">
+                            {timingText}
                           </span>
+                          {days.length > 0 && (
+                            <span className="text-xs font-medium text-muted-foreground block mt-0.5">
+                              {days.join(", ")}
+                            </span>
+                          )}
                         </div>
                         <span className="text-xs font-semibold text-primary bg-primary-soft px-2.5 py-1 rounded-lg shrink-0">
                           {countToday} today
