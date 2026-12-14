@@ -333,13 +333,13 @@ function PracticeAnalytics() {
             Monthly clinical throughput, PKR revenue growth, and clinic profitability.
           </p>
         </div>
-        <div className="flex items-center gap-2 bg-white border border-slate-200 rounded-xl px-3 py-2 shadow-xs w-full sm:w-fit shrink-0">
+        <div className="flex items-center gap-2 bg-white border border-slate-200 rounded-xl px-3 py-2 shadow-xs w-full sm:w-auto shrink-0">
           <Calendar className="w-4 h-4 text-slate-400 shrink-0" />
           <select
             value={selectedMonth}
             onChange={(e) => setSelectedMonth(e.target.value)}
             aria-label="Select month"
-            className="text-xs sm:text-sm font-medium text-slate-700 bg-transparent focus:outline-none"
+            className="w-full sm:w-auto flex-1 min-w-0 text-xs sm:text-sm font-medium text-slate-700 bg-transparent focus:outline-none cursor-pointer"
           >
             {months.map((m) => (
               <option key={m.value} value={m.value}>

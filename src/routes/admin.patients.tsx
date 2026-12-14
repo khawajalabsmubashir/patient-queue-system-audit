@@ -870,18 +870,18 @@ function PatientConsultationView() {
                       <label className="block text-xs font-semibold text-slate-700 mb-1.5">
                         Add New Follow-Up to List
                       </label>
-                      <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-                        <input
-                          type="text"
+                      <div className="flex flex-col sm:flex-row items-stretch sm:items-start gap-2">
+                        <textarea
+                          rows={2}
                           value={newFollowUpOption}
                           onChange={(e) => setNewFollowUpOption(e.target.value)}
                           placeholder="Type new follow-up option..."
-                          className="flex-1 px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-teal-500"
+                          className="flex-1 min-h-[64px] px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-teal-500 resize-y"
                         />
                         <button
                           type="button"
                           onClick={handleAddFollowUpOption}
-                          className="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-xl transition whitespace-nowrap"
+                          className="px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-xl transition whitespace-nowrap shrink-0"
                         >
                           + Add to List
                         </button>
@@ -892,12 +892,12 @@ function PatientConsultationView() {
                     <label className="block text-xs font-semibold text-slate-700 mb-1.5">
                       Selected Follow-Up Message (Included in Prescription)
                     </label>
-                    <input
-                      type="text"
+                    <textarea
+                      rows={3}
                       value={followUp}
                       onChange={(e) => setFollowUp(e.target.value)}
                       placeholder="Choose from the list above or add a new option to the list..."
-                      className="w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-teal-500"
+                      className="w-full min-h-[84px] px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-teal-500 resize-y"
                     />
                   </div>
                 </div>
@@ -999,12 +999,14 @@ function PatientConsultationView() {
                   key={att.id}
                   className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
                 >
-                  <div className="min-w-0 flex-1">
-                    <p className="text-xs font-semibold text-slate-900 truncate">
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <p className="text-xs font-semibold text-slate-900 break-words">
                       {att.title || att.filename}
                     </p>
-                    <p className="text-xs font-medium text-slate-600 mt-0.5 truncate">
-                      {formatDateOnly(att.createdAt)} &bull; Uploaded by Patient &bull;{" "}
+                    <p className="text-xs font-medium text-slate-600 break-words">
+                      {formatDateOnly(att.createdAt)} &bull; Uploaded by Patient
+                    </p>
+                    <p className="text-xs font-medium text-slate-500 break-all">
                       {att.filename}
                     </p>
                   </div>
@@ -1042,10 +1044,12 @@ function PatientConsultationView() {
                   key={doc.id}
                   className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
                 >
-                  <div className="min-w-0 flex-1">
-                    <p className="text-xs font-semibold text-slate-900 truncate">{doc.title}</p>
-                    <p className="text-xs font-medium text-slate-600 mt-0.5 truncate">
-                      {formatDateOnly(doc.created_at)} &bull; {doc.clinic_name} &bull;{" "}
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <p className="text-xs font-semibold text-slate-900 break-words">{doc.title}</p>
+                    <p className="text-xs font-medium text-slate-600 break-words">
+                      {formatDateOnly(doc.created_at)} &bull; {doc.clinic_name}
+                    </p>
+                    <p className="text-xs font-medium text-slate-500 break-all">
                       {doc.original_filename}
                     </p>
                   </div>
