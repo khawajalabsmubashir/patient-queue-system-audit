@@ -212,7 +212,7 @@ export function AppointmentSlotPicker({
           </button>
 
           {calendarOpen && (
-            <div className="absolute left-0 z-50 mt-1.5 w-72 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xl">
+            <div className="absolute left-0 z-50 mt-1.5 w-[min(18rem,calc(100vw-3rem))] max-w-full rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xl">
               <div className="mb-3 flex items-center justify-between">
                 <button
                   type="button"

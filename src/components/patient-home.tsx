@@ -555,20 +555,18 @@ export function PatientDashboardView() {
                       key={item.id}
                       type="button"
                       onClick={() => setDetailAppointment(a)}
-                      className="flex w-full items-center justify-between gap-4 px-5 py-4 text-left transition-colors hover:bg-muted/40 sm:px-6"
+                      className="flex w-full items-center justify-between gap-3 px-4 py-4 text-left transition-colors hover:bg-muted/40 sm:px-6"
                     >
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="truncate font-semibold text-foreground">
-                            {a.clinicName}
-                          </span>
-                          <AppointmentStatusBadge status={a.status} />
-                        </div>
-                      </div>
-                      <span className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-primary sm:text-sm">
-                        <span>View details</span>
-                        <ChevronRight className="size-4" aria-hidden="true" />
+                      <span className="min-w-0 flex-1 break-words font-semibold text-foreground leading-snug">
+                        {a.clinicName}
                       </span>
+                      <div className="flex shrink-0 flex-col items-end gap-1.5">
+                        <AppointmentStatusBadge status={a.status} />
+                        <span className="inline-flex items-center gap-1 text-xs font-semibold text-primary sm:text-sm">
+                          <span>View details</span>
+                          <ChevronRight className="size-4" aria-hidden="true" />
+                        </span>
+                      </div>
                     </button>
                   );
                 }
@@ -579,20 +577,18 @@ export function PatientDashboardView() {
                     key={item.id}
                     type="button"
                     onClick={() => setDetailVisit(v)}
-                    className="flex w-full items-center justify-between gap-4 px-5 py-4 text-left transition-colors hover:bg-muted/40 sm:px-6"
+                    className="flex w-full items-center justify-between gap-3 px-4 py-4 text-left transition-colors hover:bg-muted/40 sm:px-6"
                   >
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="truncate font-semibold text-foreground">
-                          {v.clinicName}
-                        </span>
-                        <AppointmentStatusBadge status="completed" />
-                      </div>
-                    </div>
-                    <span className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-primary sm:text-sm">
-                      <span>View details</span>
-                      <ChevronRight className="size-4" aria-hidden="true" />
+                    <span className="min-w-0 flex-1 break-words font-semibold text-foreground leading-snug">
+                      {v.clinicName}
                     </span>
+                    <div className="flex shrink-0 flex-col items-end gap-1.5">
+                      <AppointmentStatusBadge status="completed" />
+                      <span className="inline-flex items-center gap-1 text-xs font-semibold text-primary sm:text-sm">
+                        <span>View details</span>
+                        <ChevronRight className="size-4" aria-hidden="true" />
+                      </span>
+                    </div>
                   </button>
                 );
               })}
@@ -1360,8 +1356,6 @@ export function PatientDashboardView() {
                   />
                 )}
 
-                <AttachmentFields files={files} onChange={setFiles} disabled={busy} />
-
                 <label className="block">
                   <span className="mb-1.5 block text-sm font-medium">
                     Notes / Symptoms{" "}
@@ -1377,6 +1371,8 @@ export function PatientDashboardView() {
                     onChange={(e) => setNotes(e.target.value)}
                   />
                 </label>
+
+                <AttachmentFields files={files} onChange={setFiles} disabled={busy} />
               </>
             )}
 

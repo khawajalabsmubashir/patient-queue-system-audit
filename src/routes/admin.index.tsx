@@ -358,8 +358,8 @@ export function DoctorHomeOverview() {
         </div>
 
         <div className="lg:col-span-7 bg-card rounded-2xl border border-border shadow-xs p-6 flex flex-col justify-between">
-          <div className="flex items-center justify-between gap-3">
-            <div>
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+            <div className="min-w-0">
               <h3 className="font-bold text-foreground text-lg">Clinic Distribution</h3>
               <p className="text-sm font-medium text-muted-foreground mt-1">
                 Today&apos;s appointments and working schedule across your clinics
@@ -367,7 +367,7 @@ export function DoctorHomeOverview() {
             </div>
             <Link
               to="/admin/clinics"
-              className="text-xs font-semibold text-primary hover:text-primary-hover bg-primary-soft px-3 py-1.5 rounded-lg transition shrink-0"
+              className="inline-flex w-fit items-center justify-center text-xs font-semibold text-primary hover:text-primary-hover bg-primary-soft px-3 py-1.5 rounded-lg transition shrink-0"
             >
               Manage Schedules
             </Link>
@@ -462,7 +462,62 @@ export function DoctorHomeOverview() {
           </div>
         </div>
 
-        <div className="overflow-x-auto">
+        {/* Mobile Card View */}
+        <div className="md:hidden divide-y divide-border">
+          {filteredAppointments.length === 0 ? (
+            <p className="py-8 px-4 text-center text-xs text-muted-foreground">
+              No appointments scheduled for today.
+            </p>
+          ) : (
+            filteredAppointments.map((apt) => (
+              <div key={apt.id} className="p-4 space-y-3">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-foreground break-words">
+                      {apt.patientName}
+                    </p>
+                    <p className="text-xs font-medium text-muted-foreground mt-0.5">
+                      {formatTime12h(apt.scheduledAt)} &bull; {apt.clinicName}
+                    </p>
+                  </div>
+                  <span
+                    className={`inline-flex shrink-0 items-center px-2.5 py-0.5 rounded-full text-xs font-medium border ${statusPillClass(apt.status)}`}
+                  >
+                    {formatStatusLabel(apt.status)}
+                  </span>
+                </div>
+                {apt.reason && (
+                  <p className="text-xs text-muted-foreground line-clamp-2">{apt.reason}</p>
+                )}
+                <div className="flex flex-wrap gap-2 pt-0.5">
+                  {!["completed", "cancelled", "no_show"].includes(apt.status) && (
+                    <button
+                      type="button"
+                      onClick={() => openReschedule(apt)}
+                      className="flex-1 min-w-[120px] px-3 py-2 text-xs font-semibold text-white bg-primary hover:bg-primary-hover rounded-lg transition shadow-xs"
+                    >
+                      Reschedule
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void navigate({
+                        to: "/admin/patients",
+                        search: { patientId: apt.patientId, appointmentId: apt.id } as never,
+                      })
+                    }
+                    className="flex-1 min-w-[140px] px-3 py-2 text-xs font-semibold text-white bg-primary hover:bg-primary-hover rounded-lg transition shadow-xs"
+                  >
+                    Examine &amp; Prescribe
+                  </button>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="bg-muted/70 border-b border-border text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">

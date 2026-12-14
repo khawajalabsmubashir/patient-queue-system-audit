@@ -193,6 +193,7 @@ function DoctorShell() {
             <DoctorNav clinicId={primaryClinicId} />
 
             <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+              <div className="hidden xl:flex">
               <DropdownMenu modal={false}>
                 <DropdownMenuTrigger asChild>
                   <button
@@ -230,6 +231,7 @@ function DoctorShell() {
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
+              </div>
 
               <button
                 type="button"
@@ -246,7 +248,7 @@ function DoctorShell() {
       </header>
 
       <Sheet open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
-        <SheetContent side="left" className="w-[min(20rem,calc(100vw-2rem))] bg-card p-0">
+        <SheetContent side="left" className="flex w-[min(20rem,calc(100vw-2rem))] flex-col bg-card p-0">
           <SheetHeader className="border-b border-border px-5 py-4 text-left">
             <SheetTitle className="font-semibold text-foreground">
               <MedFlowBrand />
@@ -255,11 +257,45 @@ function DoctorShell() {
               Navigate the clinical workspace.
             </SheetDescription>
           </SheetHeader>
-          <DoctorNav
-            clinicId={primaryClinicId}
-            orientation="vertical"
-            onNavigate={() => setMobileMenuOpen(false)}
-          />
+          <div className="flex-1 overflow-y-auto">
+            <DoctorNav
+              clinicId={primaryClinicId}
+              orientation="vertical"
+              onNavigate={() => setMobileMenuOpen(false)}
+            />
+          </div>
+          <div className="mt-auto space-y-1.5 border-t border-border bg-muted/20 p-3">
+            <div className="flex items-center gap-3 px-2 py-2">
+              <div className="grid size-9 shrink-0 place-items-center rounded-full bg-primary text-xs font-bold text-primary-foreground shadow-xs">
+                {initials}
+              </div>
+              <div className="min-w-0">
+                <p className="truncate text-sm font-semibold text-foreground">{doctorName}</p>
+                <p className="truncate text-xs text-muted-foreground">
+                  {profile?.email || doctorSpecialty}
+                </p>
+              </div>
+            </div>
+            <Link
+              to="/admin/account"
+              onClick={() => setMobileMenuOpen(false)}
+              className="flex min-h-10 w-full items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium text-foreground transition hover:bg-muted"
+            >
+              <ShieldCheck className="size-4 shrink-0 text-primary" aria-hidden="true" />
+              <span>Profile &amp; Account</span>
+            </Link>
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                setConfirmLogout(true);
+              }}
+              className="flex min-h-10 w-full items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium text-destructive transition hover:bg-destructive/10"
+            >
+              <LogOut className="size-4 shrink-0" aria-hidden="true" />
+              <span>Sign Out</span>
+            </button>
+          </div>
         </SheetContent>
       </Sheet>
 

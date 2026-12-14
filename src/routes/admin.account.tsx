@@ -165,7 +165,7 @@ function DoctorProfileAccount() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Profile & account"
+        title="Profile & Account"
         sub="Manage your doctor profile and account security settings."
         right={
           <Link to="/admin">
@@ -224,7 +224,7 @@ function DoctorProfileAccount() {
           </div>
 
           <div className="flex justify-end border-t border-border pt-4">
-            <Btn type="submit" disabled={savingProfile}>
+            <Btn type="submit" disabled={savingProfile} className="w-full sm:w-auto">
               {savingProfile ? "Saving…" : "Save personal details"}
             </Btn>
           </div>
@@ -283,7 +283,7 @@ function DoctorProfileAccount() {
           )}
 
           <div className="flex justify-end border-t border-border pt-4">
-            <Btn type="submit" disabled={savingPassword}>
+            <Btn type="submit" disabled={savingPassword} className="w-full sm:w-auto">
               {savingPassword ? "Updating…" : "Update Password"}
             </Btn>
           </div>

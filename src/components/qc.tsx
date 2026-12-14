@@ -102,18 +102,18 @@ export function PageHeader({
   right?: ReactNode;
 }) {
   return (
-    <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
+    <div className="mb-6 flex flex-col gap-3 sm:mb-8 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
       <div className="min-w-0 flex-1">
-        <h1 className="break-words [overflow-wrap:anywhere] text-[28px] font-semibold tracking-tight md:text-[32px]">
+        <h1 className="break-words [overflow-wrap:anywhere] text-2xl font-bold tracking-tight sm:text-[30px] md:text-[32px]">
           {title}
         </h1>
         {sub && (
-          <p className="mt-1.5 break-words [overflow-wrap:anywhere] text-[15px] text-muted-foreground">
+          <p className="mt-1.5 break-words [overflow-wrap:anywhere] text-sm text-muted-foreground sm:text-[15px]">
             {sub}
           </p>
         )}
       </div>
-      {right}
+      {right ? <div className="shrink-0 self-start sm:self-center">{right}</div> : null}
     </div>
   );
 }

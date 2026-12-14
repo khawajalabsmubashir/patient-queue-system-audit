@@ -511,7 +511,7 @@ export function AccountSecurityPanel({ embedded = false }: { embedded?: boolean 
   const stepTwoActive = Boolean(recoveryToken);
 
   const card = (
-    <section className="surface space-y-5 p-6">
+    <section className="surface space-y-5 p-4 sm:p-6">
       {!embedded && (
         <>
           <p className="break-words [overflow-wrap:anywhere]">
@@ -587,10 +587,13 @@ export function AccountSecurityPanel({ embedded = false }: { embedded?: boolean 
             )}
           </div>
 
-          <ol className="flex items-center gap-3 pt-1" aria-label="Password update steps">
-            <li className="flex shrink-0 items-center gap-2">
+          <ol
+            className="grid grid-cols-1 gap-2.5 pt-1 sm:flex sm:items-center sm:gap-3"
+            aria-label="Password update steps"
+          >
+            <li className="flex min-w-0 items-center gap-2">
               <span
-                className={`grid size-7 place-items-center rounded-full text-xs font-bold ${
+                className={`grid size-7 shrink-0 place-items-center rounded-full text-xs font-bold ${
                   stepTwoActive
                     ? "bg-success text-white"
                     : "bg-primary text-primary-foreground ring-2 ring-primary ring-offset-2 ring-offset-card"
@@ -600,10 +603,10 @@ export function AccountSecurityPanel({ embedded = false }: { embedded?: boolean 
               </span>
               <span className="text-sm font-semibold text-foreground">Verify Email</span>
             </li>
-            <li aria-hidden="true" className="h-px flex-1 bg-primary/35" />
-            <li className="flex shrink-0 items-center gap-2">
+            <li aria-hidden="true" className="hidden h-px flex-1 bg-primary/35 sm:block" />
+            <li className="flex min-w-0 items-center gap-2">
               <span
-                className={`grid size-7 place-items-center rounded-full text-xs font-bold ${
+                className={`grid size-7 shrink-0 place-items-center rounded-full text-xs font-bold ${
                   stepTwoActive
                     ? "bg-primary text-primary-foreground ring-2 ring-primary ring-offset-2 ring-offset-card"
                     : "bg-muted text-muted-foreground"
@@ -612,7 +615,7 @@ export function AccountSecurityPanel({ embedded = false }: { embedded?: boolean 
                 2
               </span>
               <Lock
-                className={`size-3.5 ${stepTwoActive ? "text-foreground" : "text-muted-foreground"}`}
+                className={`size-3.5 shrink-0 ${stepTwoActive ? "text-foreground" : "text-muted-foreground"}`}
                 aria-hidden="true"
               />
               <span
@@ -625,7 +628,7 @@ export function AccountSecurityPanel({ embedded = false }: { embedded?: boolean 
             </li>
           </ol>
 
-          <div className="space-y-4 rounded-2xl bg-muted/50 p-5 sm:p-6">
+          <div className="space-y-4 rounded-2xl bg-muted/50 p-4 sm:p-6">
             {error && (
               <p role="alert" className="text-sm text-destructive">
                 {error}
@@ -667,7 +670,7 @@ export function AccountSecurityPanel({ embedded = false }: { embedded?: boolean 
                 <form className="space-y-4" onSubmit={(e) => void verifySixDigitCode(e)}>
                   <p className="text-sm text-muted-foreground">
                     Enter the 6-digit code sent to{" "}
-                    <span className="font-semibold text-foreground">{d.profile.email}</span>.
+                    <span className="break-all font-semibold text-foreground">{d.profile.email}</span>.
                   </p>
                   <Field
                     required

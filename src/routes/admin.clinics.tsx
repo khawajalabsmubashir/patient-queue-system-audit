@@ -201,7 +201,7 @@ function ClinicsAndSchedule() {
         <button
           type="button"
           onClick={() => openModal()}
-          className="inline-flex items-center justify-center gap-2 bg-teal-600 hover:bg-teal-700 text-white text-sm font-semibold px-4 py-2.5 rounded-xl shadow-xs transition"
+          className="inline-flex w-full sm:w-auto items-center justify-center gap-2 bg-teal-600 hover:bg-teal-700 text-white text-sm font-semibold px-4 py-2.5 rounded-xl shadow-xs transition"
         >
           <Plus className="w-4 h-4" />
           <span>Add New Clinic</span>
@@ -253,15 +253,15 @@ function ClinicsAndSchedule() {
                   </div>
 
                   <div className="mt-4 pt-4 border-t border-slate-100 space-y-2.5 text-xs">
-                    <div className="flex items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="font-medium text-slate-600">Working Days</span>
-                      <span className="font-semibold text-slate-800">
+                      <span className="font-semibold text-slate-800 text-right">
                         {daysList.length ? daysList.join(", ") : "Not configured"}
                       </span>
                     </div>
-                    <div className="flex items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="font-medium text-slate-600">Timings</span>
-                      <span className="font-semibold text-slate-800">
+                      <span className="font-semibold text-slate-800 text-right">
                         {formatTime12h(start)} – {formatTime12h(end)}
                       </span>
                     </div>
@@ -397,7 +397,7 @@ function ClinicsAndSchedule() {
 
               {error && <p className="text-xs text-rose-600">{error}</p>}
 
-              <div className="pt-2 flex justify-end gap-2">
+              <div className="pt-2 flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setModalOpen(false)}

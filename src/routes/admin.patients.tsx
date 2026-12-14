@@ -734,7 +734,7 @@ function PatientConsultationView() {
                     value={resolvedRecordKey}
                     onChange={(e) => setSelectedRecordKey(e.target.value)}
                     aria-label="Select appointment or past consultation record"
-                    className="text-xs font-semibold bg-white border border-slate-200 rounded-xl px-3 py-2 text-slate-800 focus:outline-none focus:border-teal-500 min-w-[230px] max-w-full"
+                    className="w-full sm:w-auto sm:min-w-[240px] max-w-full text-xs font-semibold bg-white border border-slate-200 rounded-xl px-3 py-2 text-slate-800 focus:outline-none focus:border-teal-500"
                   >
                     {dropdownAppointments.map((apt) => (
                       <option key={apt.id} value={`apt:${apt.id}`}>
@@ -870,7 +870,7 @@ function PatientConsultationView() {
                       <label className="block text-xs font-semibold text-slate-700 mb-1.5">
                         Add New Follow-Up to List
                       </label>
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
                         <input
                           type="text"
                           value={newFollowUpOption}
@@ -906,7 +906,7 @@ function PatientConsultationView() {
                   <button
                     type="submit"
                     disabled={submittingRx}
-                    className="px-5 py-2.5 bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white text-xs font-semibold rounded-xl shadow-xs transition"
+                    className="w-full sm:w-auto px-5 py-2.5 bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white text-xs font-semibold rounded-xl shadow-xs transition"
                   >
                     {submittingRx
                       ? "Submitting…"
@@ -926,13 +926,13 @@ function PatientConsultationView() {
                   Patient-uploaded reports and doctor clinical attachments
                 </p>
               </div>
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2">
                 <input
                   type="text"
                   value={reportTitle}
                   onChange={(e) => setReportTitle(e.target.value)}
                   placeholder="Report title (e.g., Chest X-Ray)"
-                  className="px-3 py-2 border border-slate-200 rounded-xl text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-teal-500"
+                  className="w-full sm:w-auto px-3 py-2 border border-slate-200 rounded-xl text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-teal-500"
                 />
                 <input
                   ref={fileInputRef}
@@ -997,7 +997,7 @@ function PatientConsultationView() {
               {attachments.map((att) => (
                 <div
                   key={att.id}
-                  className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 flex items-center justify-between gap-3"
+                  className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5"
                 >
                   <div className="min-w-0">
                     <p className="text-xs font-semibold text-slate-900 truncate">

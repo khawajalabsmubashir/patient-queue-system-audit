@@ -333,7 +333,7 @@ function PracticeAnalytics() {
             Monthly clinical throughput, PKR revenue growth, and clinic profitability.
           </p>
         </div>
-        <div className="flex items-center gap-2 bg-white border border-slate-200 rounded-xl px-3 py-2 shadow-xs w-fit shrink-0">
+        <div className="flex items-center gap-2 bg-white border border-slate-200 rounded-xl px-3 py-2 shadow-xs w-full sm:w-fit shrink-0">
           <Calendar className="w-4 h-4 text-slate-400 shrink-0" />
           <select
             value={selectedMonth}
@@ -735,15 +735,15 @@ function PracticeAnalytics() {
                 {clinicRows.map((row) => (
                   <div
                     key={row.id}
-                    className="p-3.5 rounded-xl border border-slate-200 flex items-center justify-between gap-3"
+                    className="p-3.5 rounded-xl border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                   >
-                    <div>
+                    <div className="min-w-0">
                       <p className="text-sm font-semibold text-slate-900">{row.name}</p>
                       <p className="text-xs text-slate-500">
                         Gross Revenue: PKR {row.revenue.toLocaleString()}
                       </p>
                     </div>
-                    <div className="w-40">
+                    <div className="w-full sm:w-40 shrink-0">
                       <label className="block text-[10px] font-semibold text-slate-400 uppercase mb-1">
                         Expenses (PKR)
                       </label>
@@ -762,7 +762,7 @@ function PracticeAnalytics() {
                   </div>
                 ))}
               </div>
-              <div className="pt-2 flex justify-end gap-2">
+              <div className="pt-2 flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setExpenseModalOpen(false)}
