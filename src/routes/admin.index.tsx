@@ -477,7 +477,7 @@ export function DoctorHomeOverview() {
                       {apt.patientName}
                     </p>
                     <p className="text-xs font-medium text-muted-foreground mt-0.5">
-                      {formatTime12h(apt.scheduledAt)} &bull; {apt.clinicName}
+                      {formatDateOnly(apt.scheduledAt)} &bull; {apt.clinicName}
                     </p>
                   </div>
                   <span
@@ -521,7 +521,7 @@ export function DoctorHomeOverview() {
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="bg-muted/70 border-b border-border text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
-                <th className="py-3 px-5">Time</th>
+                <th className="py-3 px-5">Date</th>
                 <th className="py-3 px-5">Patient</th>
                 <th className="py-3 px-5">Clinic</th>
                 <th className="py-3 px-5">Status</th>
@@ -539,7 +539,7 @@ export function DoctorHomeOverview() {
                 filteredAppointments.map((apt) => (
                   <tr key={apt.id} className="hover:bg-muted/80 transition">
                     <td className="py-3.5 px-5 font-semibold text-foreground whitespace-nowrap tabular-nums">
-                      {formatTime12h(apt.scheduledAt)}
+                      {formatDateOnly(apt.scheduledAt)}
                     </td>
                     <td className="py-3.5 px-5">
                       <p className="font-semibold text-foreground">{apt.patientName}</p>
@@ -606,8 +606,7 @@ export function DoctorHomeOverview() {
             {rescheduleApt && (
               <>
                 {rescheduleApt.patientName} &middot; Current appointment:{" "}
-                {formatDateOnly(rescheduleApt.scheduledAt)} at{" "}
-                {formatTime12h(rescheduleApt.scheduledAt)}
+                {formatDateOnly(rescheduleApt.scheduledAt)}
               </>
             )}
           </DialogDescription>

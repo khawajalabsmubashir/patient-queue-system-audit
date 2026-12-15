@@ -477,18 +477,24 @@ export function PatientDashboardView() {
           <p className="text-[11px] font-bold uppercase tracking-[0.08em] text-primary">
             Booking Status
           </p>
-          {nextAppointment ? (
+          {nextAppointment ? (() => {
+            const bookedClinic = activeClinics.find((c) => c.id === nextAppointment.clinicId);
+            return (
             <>
               <p className="mt-0.5 text-sm font-bold text-foreground sm:text-base">
                 Your appointment is booked on{" "}
                 {formatWeekdayName(nextAppointment.scheduledAt)},{" "}
                 {formatDateOnly(nextAppointment.scheduledAt)} at {nextAppointment.clinicName}.
               </p>
-              <p className="tabular-nums mt-0.5 text-xs text-muted-foreground sm:text-sm">
-                Scheduled time: {formatTime12h(nextAppointment.scheduledAt)}
-              </p>
+              {bookedClinic?.openingTime && bookedClinic?.closingTime && (
+                <p className="tabular-nums mt-0.5 text-xs text-muted-foreground sm:text-sm">
+                  Clinic timing: {formatTime12h(bookedClinic.openingTime)} –{" "}
+                  {formatTime12h(bookedClinic.closingTime)}
+                </p>
+              )}
             </>
-          ) : appts.data === null && !appts.error ? (
+            );
+          })() : appts.data === null && !appts.error ? (
             <>
               <p className="mt-0.5 text-sm font-semibold text-foreground sm:text-base">
                 Checking your booking status…
@@ -690,7 +696,7 @@ export function PatientDashboardView() {
               {detailClinicName || "Appointment Details"}
             </DialogTitle>
             <DialogDescription className="mt-0.5 text-xs sm:text-sm">
-              {formatDateTime(detailScheduledAt)}
+              {formatDateOnly(detailScheduledAt)}
             </DialogDescription>
           </div>
 
@@ -706,9 +712,9 @@ export function PatientDashboardView() {
               </span>
             </div>
             <div className="flex justify-between gap-2">
-              <span className="text-muted-foreground">Date &amp; Time</span>
+              <span className="text-muted-foreground">Appointment Date</span>
               <span className="tabular-nums text-right font-semibold text-foreground">
-                {formatDateTime(detailScheduledAt)}
+                {formatDateOnly(detailScheduledAt)}
               </span>
             </div>
             <div className="flex items-start justify-between gap-2">

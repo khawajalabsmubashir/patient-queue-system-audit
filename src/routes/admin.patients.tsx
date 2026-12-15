@@ -721,7 +721,7 @@ function PatientConsultationView() {
                   {patientProfile?.phone || activeEntry.phone}
                   {patientAge !== null ? ` • ${patientAge} yrs` : ""}
                   {activeAppointment
-                    ? ` • ${activeAppointment.clinicName} • ${formatDateOnly(activeAppointment.scheduledAt)} at ${formatTime12h(activeAppointment.scheduledAt)}`
+                    ? ` • ${activeAppointment.clinicName} • ${formatDateOnly(activeAppointment.scheduledAt)}`
                     : activeLegacyVisit
                       ? ` • ${activeLegacyVisit.clinicName} • ${formatDateOnly(activeLegacyVisit.visitAt)}`
                       : ""}
@@ -741,7 +741,7 @@ function PatientConsultationView() {
                         {formatDateOnly(apt.scheduledAt)}
                         {apt.diagnosis
                           ? ` — ${apt.diagnosis}`
-                          : ` at ${formatTime12h(apt.scheduledAt)} — ${apt.clinicName}`}{" "}
+                          : ` — ${apt.clinicName}`}{" "}
                         ({apt.status})
                       </option>
                     ))}
