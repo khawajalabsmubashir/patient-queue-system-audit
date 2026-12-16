@@ -442,26 +442,26 @@ export function DoctorHomeOverview() {
 
       {/* Today's Appointments Table */}
       <div className="bg-card rounded-2xl border border-border shadow-xs overflow-hidden">
-        <div className="px-5 py-4 border-b border-border flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-          <div>
+        <div className="px-4 sm:px-5 py-4 border-b border-border flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3.5">
+          <div className="min-w-0">
             <h3 className="font-semibold text-foreground text-base">Appointments</h3>
-            <p className="text-sm font-medium text-muted-foreground">
+            <p className="text-sm font-medium text-muted-foreground mt-0.5">
               Examine patients directly or reschedule pending visits to an available slot
             </p>
           </div>
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-3 lg:flex lg:flex-wrap lg:items-center gap-2.5 shrink-0">
             <input
               type="search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search disease (e.g., fever)..."
-              className="text-xs bg-muted border border-border rounded-xl px-3.5 py-2 text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-ring"
+              className="w-full lg:w-48 xl:w-52 min-w-0 text-xs bg-muted border border-border rounded-xl px-3.5 py-2 text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-ring"
             />
             <select
               value={viewFilter}
               onChange={(e) => setViewFilter(e.target.value as "today" | "upcoming")}
               aria-label="Filter appointments by today or upcoming"
-              className="text-xs font-medium bg-muted border border-border rounded-xl px-3 py-2 text-foreground focus:outline-none focus:border-ring"
+              className="w-full lg:w-auto min-w-0 text-xs font-medium bg-muted border border-border rounded-xl px-3 py-2 text-foreground focus:outline-none focus:border-ring"
             >
               <option value="today">Today&apos;s Appointments</option>
               <option value="upcoming">Upcoming Appointments</option>
@@ -470,7 +470,7 @@ export function DoctorHomeOverview() {
               value={clinicFilter}
               onChange={(e) => setClinicFilter(e.target.value)}
               aria-label="Filter appointments by clinic"
-              className="text-xs font-medium bg-muted border border-border rounded-xl px-3 py-2 text-foreground focus:outline-none focus:border-ring"
+              className="w-full lg:w-auto min-w-0 lg:max-w-[200px] text-xs font-medium bg-muted border border-border rounded-xl px-3 py-2 text-foreground focus:outline-none focus:border-ring"
             >
               <option value="all">All Clinics ({scopedAppointments.length})</option>
               {activeClinics.map((c) => {
