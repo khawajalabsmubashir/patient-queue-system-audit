@@ -50,7 +50,19 @@ DialogOverlay.displayName = DialogPrimitive.Overlay.displayName;
 const DialogContent = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Content>,
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content>
->(({ className, children, onOpenAutoFocus, onCloseAutoFocus, ...props }, ref) => {
+>(
+  (
+    {
+      className,
+      children,
+      onOpenAutoFocus,
+      onCloseAutoFocus,
+      onPointerDownOutside,
+      onInteractOutside,
+      ...props
+    },
+    ref,
+  ) => {
   const opener = React.useRef<HTMLElement | null>(null);
   const tokens = className?.split(/\s+/) ?? [];
   const isUnpadded = tokens.includes("p-0");
@@ -74,6 +86,26 @@ const DialogContent = React.forwardRef<
           ) {
             event.preventDefault();
             opener.current.focus();
+          }
+        }}
+        onPointerDownOutside={(event) => {
+          onPointerDownOutside?.(event);
+          if (
+            !event.defaultPrevented &&
+            typeof document !== "undefined" &&
+            document.querySelector('[data-appointment-calendar="true"]')
+          ) {
+            event.preventDefault();
+          }
+        }}
+        onInteractOutside={(event) => {
+          onInteractOutside?.(event);
+          if (
+            !event.defaultPrevented &&
+            typeof document !== "undefined" &&
+            document.querySelector('[data-appointment-calendar="true"]')
+          ) {
+            event.preventDefault();
           }
         }}
         className={cn(

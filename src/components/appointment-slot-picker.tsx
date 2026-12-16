@@ -256,8 +256,11 @@ export function AppointmentSlotPicker({
             createPortal(
               popoverPos.mobile ? (
                 <div
+                  data-appointment-calendar="true"
                   className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-900/35 p-4 backdrop-blur-[1px]"
+                  onPointerDown={(e) => e.stopPropagation()}
                   onMouseDown={(e) => {
+                    e.stopPropagation();
                     if (e.target === e.currentTarget) setCalendarOpen(false);
                   }}
                 >
@@ -337,6 +340,9 @@ export function AppointmentSlotPicker({
               ) : (
                 <div
                   ref={calendarRef}
+                  data-appointment-calendar="true"
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onMouseDown={(e) => e.stopPropagation()}
                   style={{
                     position: "fixed",
                     top: popoverPos.top,

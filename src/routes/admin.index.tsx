@@ -100,6 +100,7 @@ export function DoctorHomeOverview() {
   );
 
   const [clinicFilter, setClinicFilter] = useState("all");
+  const [viewFilter, setViewFilter] = useState<"today" | "upcoming">("today");
   const [searchQuery, setSearchQuery] = useState("");
   const [clinicDays, setClinicDays] = useState<Record<string, string[]>>({});
   const [matchedPatientIds, setMatchedPatientIds] = useState<Set<string> | null>(null);
@@ -218,9 +219,21 @@ export function DoctorHomeOverview() {
     [allAppointments, todayKey],
   );
 
+  const upcomingAppointments = useMemo(
+    () =>
+      allAppointments.filter(
+        (appointment) =>
+          appointment.scheduledAt.slice(0, 10) > todayKey &&
+          !["cancelled", "no_show"].includes(appointment.status),
+      ),
+    [allAppointments, todayKey],
+  );
+
+  const scopedAppointments = viewFilter === "upcoming" ? upcomingAppointments : todaysAppointments;
+
   const filteredAppointments = useMemo(() => {
     const terms = expandSearchTerms(searchQuery);
-    return todaysAppointments
+    return scopedAppointments
       .filter((apt) => {
         if (clinicFilter !== "all" && apt.clinicId !== clinicFilter) return false;
         if (!terms.length) return true;
@@ -229,7 +242,7 @@ export function DoctorHomeOverview() {
         return terms.some((t) => haystack.includes(t));
       })
       .sort((a, b) => a.scheduledAt.localeCompare(b.scheduledAt));
-  }, [todaysAppointments, clinicFilter, searchQuery, matchedPatientIds]);
+  }, [scopedAppointments, clinicFilter, searchQuery, matchedPatientIds]);
 
   if (!todayRemote.data && todayRemote.error) {
     return <ClinicalLoading error={todayRemote.error} retry={todayRemote.reload} />;
@@ -445,13 +458,23 @@ export function DoctorHomeOverview() {
               className="text-xs bg-muted border border-border rounded-xl px-3.5 py-2 text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-ring"
             />
             <select
-              value={clinicFilter}
-              onChange={(e) => setClinicFilter(e.target.value)}
+              value={viewFilter}
+              onChange={(e) => setViewFilter(e.target.value as "today" | "upcoming")}
+              aria-label="Filter appointments by today or upcoming"
               className="text-xs font-medium bg-muted border border-border rounded-xl px-3 py-2 text-foreground focus:outline-none focus:border-ring"
             >
-              <option value="all">All Clinics ({todaysAppointments.length})</option>
+              <option value="today">Today&apos;s Appointments</option>
+              <option value="upcoming">Upcoming Appointments</option>
+            </select>
+            <select
+              value={clinicFilter}
+              onChange={(e) => setClinicFilter(e.target.value)}
+              aria-label="Filter appointments by clinic"
+              className="text-xs font-medium bg-muted border border-border rounded-xl px-3 py-2 text-foreground focus:outline-none focus:border-ring"
+            >
+              <option value="all">All Clinics ({scopedAppointments.length})</option>
               {activeClinics.map((c) => {
-                const count = todaysAppointments.filter((a) => a.clinicId === c.id).length;
+                const count = scopedAppointments.filter((a) => a.clinicId === c.id).length;
                 return (
                   <option key={c.id} value={c.id}>
                     {c.name} ({count})
@@ -466,7 +489,9 @@ export function DoctorHomeOverview() {
         <div className="md:hidden divide-y divide-border">
           {filteredAppointments.length === 0 ? (
             <p className="py-8 px-4 text-center text-xs text-muted-foreground">
-              No appointments scheduled for today.
+              {viewFilter === "upcoming"
+                ? "No upcoming appointments scheduled."
+                : "No appointments scheduled for today."}
             </p>
           ) : (
             filteredAppointments.map((apt) => (
@@ -532,7 +557,9 @@ export function DoctorHomeOverview() {
               {filteredAppointments.length === 0 ? (
                 <tr>
                   <td colSpan={5} className="py-8 text-center text-xs text-muted-foreground">
-                    No appointments scheduled for today.
+                    {viewFilter === "upcoming"
+                      ? "No upcoming appointments scheduled."
+                      : "No appointments scheduled for today."}
                   </td>
                 </tr>
               ) : (
