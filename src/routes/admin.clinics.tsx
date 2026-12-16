@@ -227,7 +227,13 @@ function ClinicsAndSchedule() {
   };
 
   if (!clinicsRemote.data) {
-    return <ClinicalLoading error={clinicsRemote.error} retry={clinicsRemote.reload} />;
+    return (
+      <ClinicalLoading
+        error={clinicsRemote.error}
+        retry={clinicsRemote.reload}
+        label="Loading clinics & schedules…"
+      />
+    );
   }
 
   return (

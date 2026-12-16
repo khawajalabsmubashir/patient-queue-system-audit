@@ -127,21 +127,38 @@ export function useClinicalData<T>(
 
   return { data, error, reload };
 }
-export function ClinicalLoading({ error, retry }: { error: string; retry: () => void }) {
+export function ClinicalLoading({
+  error,
+  retry,
+  label = "Loading…",
+}: {
+  error: string;
+  retry: () => void;
+  label?: string;
+}) {
+  if (error) {
+    return (
+      <div role="alert" className="py-4 text-sm">
+        <p className="mb-3 text-destructive">{error}</p>
+        <Btn variant="secondary" onClick={retry}>
+          Try again
+        </Btn>
+      </div>
+    );
+  }
   return (
-    <div className="surface p-8 text-sm">
-      {error ? (
-        <>
-          <p role="alert" className="mb-4 text-destructive">
-            {error}
-          </p>
-          <Btn variant="secondary" onClick={retry}>
-            Try again
-          </Btn>
-        </>
-      ) : (
-        <p className="text-muted-foreground">Loading patient record…</p>
-      )}
+    <div role="status" aria-live="polite" className="space-y-3.5 py-4">
+      <div className="flex items-center gap-2.5 text-sm font-medium text-muted-foreground">
+        <span
+          className="size-4 shrink-0 animate-spin rounded-full border-2 border-primary/25 border-t-primary"
+          aria-hidden="true"
+        />
+        <span>{label}</span>
+      </div>
+      <div className="space-y-2" aria-hidden="true">
+        <div className="h-3 w-2/3 max-w-sm animate-pulse rounded-full bg-muted" />
+        <div className="h-3 w-1/2 max-w-xs animate-pulse rounded-full bg-muted/75" />
+      </div>
     </div>
   );
 }

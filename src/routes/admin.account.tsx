@@ -157,7 +157,13 @@ function DoctorProfileAccount() {
   };
 
   if (primaryClinicId && !branding.data && branding.error) {
-    return <ClinicalLoading error={branding.error} retry={branding.reload} />;
+    return (
+      <ClinicalLoading
+        error={branding.error}
+        retry={branding.reload}
+        label="Loading account details…"
+      />
+    );
   }
 
   const initials = initialsFor(fullName || profile?.fullName || "DR");

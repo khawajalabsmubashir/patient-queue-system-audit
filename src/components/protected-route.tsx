@@ -41,9 +41,13 @@ export function ProtectedRoute({ role, children }: { role: Role; children: React
     return (
       <div
         role="status"
-        className="grid min-h-screen place-items-center text-sm text-muted-foreground"
+        className="flex min-h-screen items-center justify-center gap-2.5 text-sm font-medium text-muted-foreground"
       >
-        Loading your account…
+        <span
+          className="size-4 shrink-0 animate-spin rounded-full border-2 border-primary/25 border-t-primary"
+          aria-hidden="true"
+        />
+        <span>Loading your account…</span>
       </div>
     );
   return children;

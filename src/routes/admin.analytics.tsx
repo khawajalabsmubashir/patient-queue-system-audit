@@ -330,7 +330,13 @@ function PracticeAnalytics() {
   };
 
   if (!reportRemote.data && reportRemote.error) {
-    return <ClinicalLoading error={reportRemote.error} retry={reportRemote.reload} />;
+    return (
+      <ClinicalLoading
+        error={reportRemote.error}
+        retry={reportRemote.reload}
+        label="Loading practice analytics…"
+      />
+    );
   }
 
   const maxClinicRev = Math.max(...clinicRows.map((r) => r.revenue), 1);

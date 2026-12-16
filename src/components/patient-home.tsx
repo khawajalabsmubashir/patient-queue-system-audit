@@ -547,8 +547,12 @@ export function PatientDashboardView() {
         </div>
 
         {!appts.data ? (
-          <div className="p-6">
-            <ClinicalLoading error={appts.error} retry={appts.reload} />
+          <div className="px-6 py-4">
+            <ClinicalLoading
+              error={appts.error}
+              retry={appts.reload}
+              label="Loading appointments…"
+            />
           </div>
         ) : displayedItems.length ? (
           <>
@@ -1314,7 +1318,11 @@ export function PatientDashboardView() {
             }}
           >
             {!patient.data ? (
-              <ClinicalLoading error={patient.error} retry={patient.reload} />
+              <ClinicalLoading
+                error={patient.error}
+                retry={patient.reload}
+                label="Loading booking form…"
+              />
             ) : (
               <>
                 <Field

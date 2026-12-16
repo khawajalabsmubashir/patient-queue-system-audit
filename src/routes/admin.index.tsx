@@ -245,7 +245,13 @@ export function DoctorHomeOverview() {
   }, [scopedAppointments, clinicFilter, searchQuery, matchedPatientIds]);
 
   if (!todayRemote.data && todayRemote.error) {
-    return <ClinicalLoading error={todayRemote.error} retry={todayRemote.reload} />;
+    return (
+      <ClinicalLoading
+        error={todayRemote.error}
+        retry={todayRemote.reload}
+        label="Loading daily overview…"
+      />
+    );
   }
 
   // Prevent "Dr. clinic" ("Clinic Staff") flash on reload
