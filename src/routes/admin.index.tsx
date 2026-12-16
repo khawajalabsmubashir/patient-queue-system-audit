@@ -206,7 +206,7 @@ export function DoctorHomeOverview() {
       fromToday.length > 0
         ? fromToday
         : allAppointments.filter((a) => a.scheduledAt.slice(0, 10) === todayKey);
-    return base.filter((a) => !["cancelled", "no_show"].includes(a.status));
+    return base.filter((a) => !["completed", "cancelled", "no_show"].includes(a.status));
   }, [todayRemote.data?.appointments, allAppointments, todayKey]);
 
   const todayAndUpcomingAppointments = useMemo(
@@ -214,7 +214,7 @@ export function DoctorHomeOverview() {
       allAppointments.filter(
         (appointment) =>
           appointment.scheduledAt.slice(0, 10) >= todayKey &&
-          !["cancelled", "no_show"].includes(appointment.status),
+          !["completed", "cancelled", "no_show"].includes(appointment.status),
       ),
     [allAppointments, todayKey],
   );
@@ -224,7 +224,7 @@ export function DoctorHomeOverview() {
       allAppointments.filter(
         (appointment) =>
           appointment.scheduledAt.slice(0, 10) > todayKey &&
-          !["cancelled", "no_show"].includes(appointment.status),
+          !["completed", "cancelled", "no_show"].includes(appointment.status),
       ),
     [allAppointments, todayKey],
   );
@@ -444,7 +444,7 @@ export function DoctorHomeOverview() {
       <div className="bg-card rounded-2xl border border-border shadow-xs overflow-hidden">
         <div className="px-5 py-4 border-b border-border flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div>
-            <h3 className="font-semibold text-foreground text-base">Today&apos;s Appointments</h3>
+            <h3 className="font-semibold text-foreground text-base">Appointments</h3>
             <p className="text-sm font-medium text-muted-foreground">
               Examine patients directly or reschedule pending visits to an available slot
             </p>
