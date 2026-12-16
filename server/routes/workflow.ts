@@ -305,6 +305,7 @@ export function workflowRoutes(db: Database, notify: Notify) {
       clinicName: string | null;
       lastActivityAt: string | null;
       hasTodayAppointment: boolean;
+      hasPastCompletedAppointment: boolean;
       completedRxCount: number;
       conditions: { id: string; name: string }[];
       appointments: {
@@ -323,6 +324,7 @@ export function workflowRoutes(db: Database, notify: Notify) {
         diagnosis: string;
       }[];
       searchTexts: string[];
+      completedSearchTexts: string[];
     };
 
     const userMap = new Map(users.map((u) => [u.id, u]));
@@ -344,10 +346,20 @@ export function workflowRoutes(db: Database, notify: Notify) {
           clinicName: null,
           lastActivityAt: null,
           hasTodayAppointment: false,
+          hasPastCompletedAppointment: false,
           completedRxCount: 0,
           conditions: conds,
           appointments: [],
           searchTexts: [
+            displayName,
+            u.email,
+            u.phone,
+            u.chronic_conditions ?? "",
+            u.allergies ?? "",
+            ...conds.map((c) => c.name),
+            ...(docsByPatient.get(u.id) ?? []),
+          ],
+          completedSearchTexts: [
             displayName,
             u.email,
             u.phone,
@@ -392,23 +404,29 @@ export function workflowRoutes(db: Database, notify: Notify) {
       }
       if (!b.clinicName) b.clinicName = a.clinic_name;
       if (!b.lastActivityAt || a.scheduled_at > b.lastActivityAt) b.lastActivityAt = a.scheduled_at;
+      const isCompleted = a.status === "completed" || enc?.status === "completed";
       if (enc?.status === "completed") b.completedRxCount += 1;
-      b.searchTexts.push(
+      if (isCompleted) b.hasPastCompletedAppointment = true;
+      const apptTexts = [
         a.clinic_name,
         a.reason,
         a.patient_notes,
         ...(attachByAppt.get(a.id) ?? []),
-      );
-      if (enc) {
-        b.searchTexts.push(
-          enc.diagnosis,
-          enc.chief_complaint,
-          enc.patient_summary,
-          enc.treatment_plan,
-          enc.reason_for_visit,
-          enc.rx_instructions ?? "",
-          ...meds,
-        );
+        ...(enc
+          ? [
+              enc.diagnosis,
+              enc.chief_complaint,
+              enc.patient_summary,
+              enc.treatment_plan,
+              enc.reason_for_visit,
+              enc.rx_instructions ?? "",
+              ...meds,
+            ]
+          : []),
+      ];
+      b.searchTexts.push(...apptTexts);
+      if (isCompleted) {
+        b.completedSearchTexts.push(...apptTexts);
       }
     }
 
@@ -418,10 +436,13 @@ export function workflowRoutes(db: Database, notify: Notify) {
         const b = ensureBucket(u, u.full_name, true);
         for (const enc of ownerUnlinked) {
           const meds = medsByEncounter.get(enc.id) ?? [];
-          if (enc.status === "completed") b.completedRxCount += 1;
+          if (enc.status === "completed") {
+            b.completedRxCount += 1;
+            b.hasPastCompletedAppointment = true;
+          }
           if (!b.clinicName) b.clinicName = enc.clinic_name;
           if (!b.lastActivityAt || enc.visit_at > b.lastActivityAt) b.lastActivityAt = enc.visit_at;
-          b.searchTexts.push(
+          const encTexts = [
             enc.clinic_name,
             enc.diagnosis,
             enc.chief_complaint,
@@ -430,14 +451,22 @@ export function workflowRoutes(db: Database, notify: Notify) {
             enc.reason_for_visit,
             enc.rx_instructions ?? "",
             ...meds,
-          );
+          ];
+          b.searchTexts.push(...encTexts);
+          if (enc.status === "completed") {
+            b.completedSearchTexts.push(...encTexts);
+          }
         }
       }
     }
 
     const result = Array.from(buckets.values())
-      .filter((b) => b.hasTodayAppointment)
-      .filter((b) => !q || b.searchTexts.some((t) => t.toLowerCase().includes(q)))
+      .filter((b) =>
+        q
+          ? b.hasPastCompletedAppointment &&
+            b.completedSearchTexts.some((t) => t.toLowerCase().includes(q))
+          : b.hasTodayAppointment,
+      )
       .sort((a, b) => {
         if (a.lastActivityAt && b.lastActivityAt) {
           const cmp = b.lastActivityAt.localeCompare(a.lastActivityAt);
@@ -446,7 +475,15 @@ export function workflowRoutes(db: Database, notify: Notify) {
         else if (b.lastActivityAt) return 1;
         return a.displayName.localeCompare(b.displayName);
       })
-      .map(({ searchTexts: _s, hasTodayAppointment: _t, ...rest }) => rest);
+      .map(
+        ({
+          searchTexts: _s,
+          completedSearchTexts: _cs,
+          hasTodayAppointment: _t,
+          hasPastCompletedAppointment: _pc,
+          ...rest
+        }) => rest,
+      );
 
     res.json({ success: true, data: result });
   });

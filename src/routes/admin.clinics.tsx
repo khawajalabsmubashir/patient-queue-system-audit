@@ -299,7 +299,7 @@ function ClinicsAndSchedule() {
                     </p>
                   </div>
 
-                  <div className="mt-4 pt-4 border-t border-slate-100 space-y-2.5 text-xs">
+                  <div className="mt-4 rounded-xl bg-teal-50/70 border border-teal-100/80 px-4 py-3.5 space-y-2.5 text-xs">
                     <div className="flex items-start justify-between gap-4">
                       <span className="font-medium text-slate-600 shrink-0">Working Days</span>
                       <span className="font-semibold text-slate-800 text-right">

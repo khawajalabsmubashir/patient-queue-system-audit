@@ -92,10 +92,15 @@ function formatVisitRxText(visit: ClinicalVisit): string {
 function pickDefaultAppointment(
   appointments: ConsultationAppointmentSummary[],
   preferredAppointmentId?: string,
+  preferCompleted = false,
 ): ConsultationAppointmentSummary | null {
   if (preferredAppointmentId) {
     const exact = appointments.find((a) => a.id === preferredAppointmentId);
     if (exact) return exact;
+  }
+  if (preferCompleted) {
+    const completed = appointments.find((a) => a.status === "completed");
+    if (completed) return completed;
   }
   const today = clinicTodayKey();
   const todayScheduled = appointments.find(
@@ -231,7 +236,11 @@ function PatientConsultationView() {
         return { activeAppointment: foundApt, activeLegacyVisit: null };
       }
     }
-    const defApt = pickDefaultAppointment(activeEntry.appointments, searchParams.appointmentId);
+    const defApt = pickDefaultAppointment(
+      activeEntry.appointments,
+      searchParams.appointmentId,
+      Boolean(query.trim()),
+    );
     if (defApt) {
       return { activeAppointment: defApt, activeLegacyVisit: null };
     }
@@ -607,8 +616,8 @@ function PatientConsultationView() {
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search disease or keyword (e.g., fever)..."
-            className="w-full sm:w-72 px-3.5 py-2 bg-slate-50/70 border border-slate-200 rounded-xl text-xs font-medium text-slate-800 placeholder:text-slate-500 focus:bg-white focus:outline-none focus:border-teal-500"
+            placeholder="Search past completed visits by disease, symptom, or patient..."
+            className="w-full sm:w-96 lg:w-[28rem] px-4 py-2.5 bg-slate-50/70 border border-slate-200 rounded-xl text-sm font-medium text-slate-800 placeholder:text-slate-500 focus:bg-white focus:outline-none focus:border-teal-500"
           />
         </div>
 
@@ -634,7 +643,9 @@ function PatientConsultationView() {
         ) : patients.length === 0 ? (
           <div className="py-6 text-center">
             <p className="text-sm font-semibold text-slate-700">
-              No appointments booked for today
+              {query.trim()
+                ? "No past completed appointments found"
+                : "No appointments booked for today"}
             </p>
             <p className="text-xs font-medium text-slate-600 mt-1">
               {query.trim()
@@ -646,7 +657,11 @@ function PatientConsultationView() {
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
             {patients.map((pat) => {
               const isSelected = pat.key === activeEntry?.key;
-              const primaryApt = pickDefaultAppointment(pat.appointments, searchParams.appointmentId);
+              const primaryApt = pickDefaultAppointment(
+                pat.appointments,
+                searchParams.appointmentId,
+                Boolean(query.trim()),
+              );
               const rxCount = pat.completedRxCount ?? 0;
               return (
                 <button
@@ -654,7 +669,11 @@ function PatientConsultationView() {
                   type="button"
                   onClick={() => {
                     setSelectedEntryKey(pat.key);
-                    const def = pickDefaultAppointment(pat.appointments);
+                    const def = pickDefaultAppointment(
+                      pat.appointments,
+                      undefined,
+                      Boolean(query.trim()),
+                    );
                     setSelectedRecordKey(def ? `apt:${def.id}` : "");
                   }}
                   className={`w-full text-left p-3.5 rounded-xl border transition flex items-start justify-between gap-3 ${
