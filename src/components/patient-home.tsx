@@ -607,7 +607,7 @@ export function PatientDashboardView() {
                   onClick={() => setShowAll((prev) => !prev)}
                   className="inline-flex items-center gap-1.5 rounded-xl border border-primary/25 bg-primary-soft px-3.5 py-2 text-xs font-semibold text-primary transition hover:bg-primary/15"
                 >
-                  {showAll ? "Show fewer" : `View all (${filteredItems.length}) →`}
+                  {showAll ? "Show fewer" : `View all (${filteredItems.length})`}
                 </button>
               </div>
             )}

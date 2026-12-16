@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Calendar, ChevronLeft, ChevronRight, Clock } from "lucide-react";
 import { api } from "@/api/client";
 import { Btn } from "@/components/qc";
@@ -82,16 +83,54 @@ export function AppointmentSlotPicker({
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
   const popoverRef = useRef<HTMLDivElement | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const calendarRef = useRef<HTMLDivElement | null>(null);
+  const [popoverPos, setPopoverPos] = useState<{
+    mobile: boolean;
+    top?: number;
+    bottom?: number;
+    left?: number;
+  }>({ mobile: false });
 
   useEffect(() => {
     if (!calendarOpen) return;
+    const updatePosition = () => {
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      if (vw < 640) {
+        setPopoverPos({ mobile: true });
+        return;
+      }
+      const rect = triggerRef.current?.getBoundingClientRect();
+      if (!rect) return;
+      const width = 288;
+      const left = Math.max(12, Math.min(rect.left, vw - width - 12));
+      const spaceBelow = vh - rect.bottom;
+      if (spaceBelow < 320 && rect.top > spaceBelow) {
+        setPopoverPos({ mobile: false, bottom: vh - rect.top + 6, left });
+      } else {
+        setPopoverPos({ mobile: false, top: rect.bottom + 6, left });
+      }
+    };
+    updatePosition();
     const handleClickOutside = (e: MouseEvent) => {
-      if (popoverRef.current && !popoverRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (
+        popoverRef.current &&
+        !popoverRef.current.contains(target) &&
+        (!calendarRef.current || !calendarRef.current.contains(target))
+      ) {
         setCalendarOpen(false);
       }
     };
+    window.addEventListener("resize", updatePosition);
+    window.addEventListener("scroll", updatePosition, true);
     document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
+    return () => {
+      window.removeEventListener("resize", updatePosition);
+      window.removeEventListener("scroll", updatePosition, true);
+      document.removeEventListener("mousedown", handleClickOutside);
+    };
   }, [calendarOpen]);
 
   useEffect(() => {
@@ -197,6 +236,7 @@ export function AppointmentSlotPicker({
             )}
           </label>
           <button
+            ref={triggerRef}
             type="button"
             disabled={!clinicId || clinicId === "all"}
             onClick={() => {
@@ -211,8 +251,20 @@ export function AppointmentSlotPicker({
             <Calendar className="size-4 text-slate-500 shrink-0" aria-hidden="true" />
           </button>
 
-          {calendarOpen && (
-            <div className="absolute left-0 z-50 mt-1.5 w-[min(18rem,calc(100vw-3rem))] max-w-full rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xl">
+          {calendarOpen &&
+            typeof document !== "undefined" &&
+            createPortal(
+              popoverPos.mobile ? (
+                <div
+                  className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-900/35 p-4 backdrop-blur-[1px]"
+                  onMouseDown={(e) => {
+                    if (e.target === e.currentTarget) setCalendarOpen(false);
+                  }}
+                >
+                  <div
+                    ref={calendarRef}
+                    className="w-full max-w-[300px] rounded-2xl border border-slate-200 bg-white p-4 shadow-2xl"
+                  >
               <div className="mb-3 flex items-center justify-between">
                 <button
                   type="button"
@@ -280,8 +332,91 @@ export function AppointmentSlotPicker({
                   Open: {workingDays.map((d) => DAY_NAMES[d]).filter(Boolean).join(", ")}
                 </p>
               )}
-            </div>
-          )}
+                  </div>
+                </div>
+              ) : (
+                <div
+                  ref={calendarRef}
+                  style={{
+                    position: "fixed",
+                    top: popoverPos.top,
+                    bottom: popoverPos.bottom,
+                    left: popoverPos.left,
+                    zIndex: 80,
+                  }}
+                  className="w-72 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-2xl"
+                >
+                  <div className="mb-3 flex items-center justify-between">
+                    <button
+                      type="button"
+                      onClick={goPrevMonth}
+                      aria-label="Previous month"
+                      className="grid size-7 place-items-center rounded-lg text-slate-600 hover:bg-slate-100"
+                    >
+                      <ChevronLeft className="size-4" />
+                    </button>
+                    <span className="text-sm font-bold text-slate-900">
+                      {MONTH_NAMES[viewMonth]} {viewYear}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={goNextMonth}
+                      aria-label="Next month"
+                      className="grid size-7 place-items-center rounded-lg text-slate-600 hover:bg-slate-100"
+                    >
+                      <ChevronRight className="size-4" />
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-7 gap-1 text-center mb-1.5">
+                    {DAY_HEADERS.map((h) => (
+                      <span key={h} className="text-[11px] font-semibold text-slate-500 py-1">
+                        {h}
+                      </span>
+                    ))}
+                  </div>
+
+                  <div className="grid grid-cols-7 gap-1 text-center">
+                    {calendarCells.map((cell, idx) => {
+                      if (!cell) return <span key={`empty-${idx}`} className="h-8" />;
+                      const isWorkingDay =
+                        !workingDays || workingDays.length === 0 || workingDays.includes(cell.weekday);
+                      if (!isWorkingDay) {
+                        return <span key={cell.key} className="h-8" aria-hidden="true" />;
+                      }
+                      const selected = cell.key === day;
+                      return (
+                        <button
+                          key={cell.key}
+                          type="button"
+                          disabled={!cell.open}
+                          onClick={() => {
+                            setDay(cell.key);
+                            setCalendarOpen(false);
+                          }}
+                          className={`h-8 w-full rounded-lg text-xs font-semibold transition ${
+                            selected
+                              ? "bg-teal-600 text-white shadow-2xs"
+                              : cell.open
+                                ? "text-slate-800 hover:bg-teal-50 hover:text-teal-700"
+                                : "text-slate-300 cursor-not-allowed"
+                          }`}
+                        >
+                          {cell.dayNum}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {workingDays && workingDays.length > 0 && (
+                    <p className="mt-2.5 border-t border-slate-100 pt-2 text-[11px] font-medium text-slate-600 text-center">
+                      Open: {workingDays.map((d) => DAY_NAMES[d]).filter(Boolean).join(", ")}
+                    </p>
+                  )}
+                </div>
+              ),
+              document.body,
+            )}
         </div>
 
         {/* Clinic Timing (Info only) */}

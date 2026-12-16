@@ -947,15 +947,7 @@ function PatientConsultationView() {
                   }}
                   className="sr-only"
                 />
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  disabled={uploadingReport}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold rounded-xl transition whitespace-nowrap"
-                >
-                  <Paperclip className="w-3.5 h-3.5" />
-                  <span>Choose Files</span>
-                </button>
+
                 <button
                   type="button"
                   onClick={handleAttachButtonClick}

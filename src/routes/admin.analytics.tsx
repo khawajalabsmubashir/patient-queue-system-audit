@@ -113,7 +113,10 @@ function PracticeAnalytics() {
   const months = useMemo(() => recentMonths(), []);
   const [selectedMonth, setSelectedMonth] = useState(months[0]?.value ?? "2026-12");
   const [trendsWeek, setTrendsWeek] = useState("all");
-  const [flowWeek, setFlowWeek] = useState("w4");
+  const [flowWeek, setFlowWeek] = useState(() => {
+    const todayDay = new Date().getDate();
+    return `w${Math.min(4, Math.floor((todayDay - 1) / 7) + 1)}`;
+  });
 
   const { from, to } = monthBounds(selectedMonth);
   const reportRemote = useClinicalData<AnalyticsReport>(
@@ -581,13 +584,23 @@ function PracticeAnalytics() {
               aria-label="Select week for patient flow"
               className="text-xs font-semibold bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-700 focus:outline-none focus:border-teal-500"
             >
-              <option value="w4">Current Week (Week 4)</option>
-              <option value="w3">Previous Week (Week 3)</option>
-              <option value="w2">2 Weeks Ago (Week 2)</option>
-              <option value="w1">3 Weeks Ago (Week 1)</option>
+              <option value="w1">Week 1</option>
+              <option value="w2">Week 2</option>
+              <option value="w3">Week 3</option>
+              <option value="w4">Week 4</option>
             </select>
           </div>
           <div className="h-44 w-full">
+            {dailyFlowSeries.every((d) => d.patients === 0) ? (
+              <div className="h-full flex flex-col items-center justify-center text-center px-4">
+                <p className="text-xs font-semibold text-slate-600">
+                  No completed consultations recorded for Week {flowWeek.replace("w", "")} yet.
+                </p>
+                <p className="text-[11px] text-slate-400 mt-1">
+                  Data appears once visits in this week are marked completed.
+                </p>
+              </div>
+            ) : (
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart
                 data={dailyFlowSeries}
@@ -616,6 +629,7 @@ function PracticeAnalytics() {
                 />
               </AreaChart>
             </ResponsiveContainer>
+            )}
           </div>
         </div>
       </div>
