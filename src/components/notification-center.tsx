@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   Bell,
@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { api } from "@/api/client";
 import { Btn } from "@/components/qc";
+import { useVisibilityRefresh } from "@/components/clinical";
 import { useAuth } from "@/providers/auth-provider";
 import { friendlyError } from "@/services/errors";
 import { formatDateTime, formatFullDateTimeTooltip } from "@/domain/date-format";
@@ -120,37 +121,32 @@ export function NotificationCenter() {
   const [open, setOpen] = useState(false);
   const isMobile = useIsMobileViewport();
 
-  async function refresh() {
+  const refresh = useCallback(async () => {
     try {
       setItems(await api<AppNotification[]>("/notifications"));
       setError("");
     } catch (e) {
       setError(friendlyError(e));
     }
-  }
+  }, []);
+  const refreshRef = useRef(refresh);
+  refreshRef.current = refresh;
+
+  useVisibilityRefresh(() => {
+    void refreshRef.current();
+  }, { enabled: Boolean(profile) });
 
   useEffect(() => {
     if (!profile) return;
     void refresh();
     const reload = () => void refresh();
-    const pollIfVisible = () => {
-      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
-      void refresh();
-    };
-    const onVisibility = () => {
-      if (document.visibilityState === "visible") void refresh();
-    };
     window.addEventListener("queuecare:refresh", reload);
     window.addEventListener("queuecare:updated", reload);
-    document.addEventListener("visibilitychange", onVisibility);
-    const timer = setInterval(pollIfVisible, 30000);
     return () => {
-      clearInterval(timer);
       window.removeEventListener("queuecare:refresh", reload);
       window.removeEventListener("queuecare:updated", reload);
-      document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [profile?.id]);
+  }, [profile?.id, refresh]);
 
   async function read(id?: string) {
     try {

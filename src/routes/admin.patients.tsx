@@ -1,9 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createFileRoute, Link, useSearch } from "@tanstack/react-router";
 import { ArrowLeft, Download, Eye, FileText, Paperclip, Printer, X } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/api/client";
-import { invalidateClinicalCache, useClinicalData } from "@/components/clinical";
+import {
+  invalidateClinicalCache,
+  useClinicalData,
+  useVisibilityRefresh,
+} from "@/components/clinical";
 import { clinicTodayKey, formatDateOnly, formatTime12h } from "@/domain/date-format";
 import { ageOnDate } from "@/domain/patient-demographics";
 import { uploadPrivateFile } from "@/lib/private-upload";
@@ -139,32 +143,41 @@ function PatientConsultationView() {
   );
 
   const patients = patientsRemote.data ?? [];
+  const reloadRef = useRef({
+    patients: patientsRemote.reload,
+    record: () => {},
+    context: () => {},
+  });
+  reloadRef.current.patients = patientsRemote.reload;
+  const syncChannelRef = useRef<BroadcastChannel | null>(null);
+
+  const reloadConsultation = useCallback(() => {
+    reloadRef.current.patients();
+    reloadRef.current.record();
+    reloadRef.current.context();
+  }, []);
+
+  useVisibilityRefresh(reloadConsultation);
 
   useEffect(() => {
-    const reload = () => {
-      patientsRemote.reload();
-      recordRemote.reload();
-    };
-    const onVisible = () => {
-      if (!document.hidden) reload();
-    };
-    const timer = window.setInterval(onVisible, 5000);
-    window.addEventListener("queuecare:updated", reload);
-    window.addEventListener("focus", reload);
-    document.addEventListener("visibilitychange", onVisible);
+    const onUpdated = () => reloadConsultation();
+    window.addEventListener("queuecare:appointments-updated", onUpdated);
+    window.addEventListener("queuecare:updated", onUpdated);
     let bc: BroadcastChannel | null = null;
     try {
       bc = new BroadcastChannel("queuecare-sync");
-      bc.onmessage = reload;
+      syncChannelRef.current = bc;
+      bc.onmessage = (event) => {
+        if (event.data !== "clinics") onUpdated();
+      };
     } catch {}
     return () => {
-      clearInterval(timer);
-      window.removeEventListener("queuecare:updated", reload);
-      window.removeEventListener("focus", reload);
-      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("queuecare:appointments-updated", onUpdated);
+      window.removeEventListener("queuecare:updated", onUpdated);
+      if (syncChannelRef.current === bc) syncChannelRef.current = null;
       bc?.close();
     };
-  }, []);
+  }, [reloadConsultation]);
 
   // Match route search params to the right patient entry + appointment
   useEffect(() => {
@@ -258,6 +271,8 @@ function PatientConsultationView() {
       ? `/appointments/${encodeURIComponent(activeAppointment.id)}/context`
       : null,
   );
+  reloadRef.current.record = recordRemote.reload;
+  reloadRef.current.context = contextRemote.reload;
 
   // Completed visit associated with the currently selected dropdown item
   const selectedCompletedVisit = useMemo(() => {
@@ -419,10 +434,10 @@ function PatientConsultationView() {
       setFollowUp("");
       invalidateClinicalCache("/admin/consultation-patients");
       invalidateClinicalCache("/admin/patients");
-      patientsRemote.reload();
-      recordRemote.reload();
-      contextRemote.reload();
-      window.dispatchEvent(new Event("queuecare:updated"));
+      window.dispatchEvent(new Event("queuecare:appointments-updated"));
+      try {
+        syncChannelRef.current?.postMessage("appointments-updated");
+      } catch {}
     } catch (err) {
       toast.error(friendlyError(err));
     } finally {

@@ -8,7 +8,7 @@ import { Btn, Field, Logo, PageHeader } from "@/components/qc";
 import { ProtectedRoute } from "@/components/protected-route";
 import { useAuth } from "@/providers/auth-provider";
 import { ClinicSwitcher, useClinicContext } from "@/providers/clinic-provider";
-import { useClinicalData, ClinicalLoading } from "@/components/clinical";
+import { useClinicalData, ClinicalLoading, useVisibilityRefresh } from "@/components/clinical";
 import { NotificationCenter } from "@/components/notification-center";
 import { BillingWorkspace } from "@/components/billing-workspace";
 import { DocumentsPanel } from "@/components/documents-panel";
@@ -64,15 +64,16 @@ function Workspace() {
     [lookup, setLookup] = useState<{ id: string; name: string } | null>(null),
     [confirmLogout, setConfirmLogout] = useState(false);
   const nurse = profile?.role === "nurse";
+  useVisibilityRefresh(() => remote.reload());
   useEffect(() => {
     const reload = () => remote.reload();
+    window.addEventListener("queuecare:appointments-updated", reload);
     window.addEventListener("queuecare:updated", reload);
-    const t = setInterval(reload, 30000);
     return () => {
+      window.removeEventListener("queuecare:appointments-updated", reload);
       window.removeEventListener("queuecare:updated", reload);
-      clearInterval(t);
     };
-  }, [selected]);
+  }, [selected, remote.reload]);
   useEffect(() => {
     setPrep(null);
     setPatient(null);

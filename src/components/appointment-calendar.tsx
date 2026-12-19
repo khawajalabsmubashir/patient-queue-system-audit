@@ -7,7 +7,7 @@ import { useEffect, useState } from "react";
 import { api } from "@/api/client";
 import { useAuth } from "@/providers/auth-provider";
 import { useClinicContext } from "@/providers/clinic-provider";
-import { ClinicalLoading, useClinicalData } from "@/components/clinical";
+import { ClinicalLoading, useClinicalData, useVisibilityRefresh } from "@/components/clinical";
 import { Btn, Field, PageHeader } from "@/components/qc";
 import { PatientPicker } from "@/components/patient-picker";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -27,7 +27,7 @@ export function AppointmentCalendar() {
     { profile } = useAuth(),
     [view, setView] = useState(() =>
       typeof window !== "undefined" &&
-      new URLSearchParams(window.location.search).get("view") === "upcoming"
+        new URLSearchParams(window.location.search).get("view") === "upcoming"
         ? "upcoming"
         : "day",
     ),
@@ -57,20 +57,19 @@ export function AppointmentCalendar() {
   const receptionist = profile?.role === "receptionist",
     remote = useClinicalData<FlowAppointment[]>(
       (receptionist ? "/staff/appointment-flow?clinicId=" : "/admin/appointment-flow?clinicId=") +
-        encodeURIComponent(selected),
+      encodeURIComponent(selected),
     ),
     admin = profile?.role === "admin";
+  useVisibilityRefresh(() => remote.reload());
   useEffect(() => {
     const fn = () => remote.reload();
+    window.addEventListener("queuecare:appointments-updated", fn);
     window.addEventListener("queuecare:updated", fn);
-    const timer = window.setInterval(() => {
-      if (!document.hidden) fn();
-    }, 30000);
     return () => {
+      window.removeEventListener("queuecare:appointments-updated", fn);
       window.removeEventListener("queuecare:updated", fn);
-      window.clearInterval(timer);
     };
-  }, [selected]);
+  }, [selected, remote.reload]);
   function resetBookingState() {
     setError("");
     setPatientMode("existing");
@@ -101,7 +100,7 @@ export function AppointmentCalendar() {
           : view === "upcoming"
             ? a.scheduledAt.slice(0, 10) > todayKey()
             : a.scheduledAt.slice(0, 10) < todayKey() ||
-              ["completed", "cancelled", "no_show"].includes(a.status)),
+            ["completed", "cancelled", "no_show"].includes(a.status)),
     )
     .sort((a, b) => a.scheduledAt.localeCompare(b.scheduledAt));
   async function action(a: Appointment, target: string, time = a.scheduledAt) {
@@ -132,9 +131,9 @@ export function AppointmentCalendar() {
     try {
       const found = await api<{ id: string; name: string }>(
         "/staff/patient-lookup?clinicId=" +
-          encodeURIComponent(selected) +
-          "&email=" +
-          encodeURIComponent(email),
+        encodeURIComponent(selected) +
+        "&email=" +
+        encodeURIComponent(email),
       );
       setLookupPatient(found);
     } catch (e) {
@@ -278,183 +277,183 @@ export function AppointmentCalendar() {
           {(edit === "new" ||
             (edit &&
               !["completed", "cancelled", "no_show", "checked_in"].includes(edit.status))) && (
-            <form
-              key={edit === "new" ? "new" : edit?.id}
-              className="space-y-4"
-              onSubmit={(e) => {
-                e.preventDefault();
-                const f = new FormData(e.currentTarget),
-                  time = String(f.get("scheduledAt"));
-                if (edit && edit !== "new") {
-                  void action(edit, "scheduled", time);
-                  return;
-                }
-                const reason = String(f.get("reason") ?? "");
-                let body: Record<string, unknown>;
-                if (receptionist && patientMode === "walkin") {
-                  const nameCheck = validatePersonName(walkInName, "Patient full name");
-                  if (!nameCheck.ok) {
-                    setError(nameCheck.error);
+              <form
+                key={edit === "new" ? "new" : edit?.id}
+                className="space-y-4"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const f = new FormData(e.currentTarget),
+                    time = String(f.get("scheduledAt"));
+                  if (edit && edit !== "new") {
+                    void action(edit, "scheduled", time);
                     return;
                   }
-                  const phoneCheck = validatePhoneNumber(walkInPhone);
-                  if (!phoneCheck.ok) {
-                    setError(phoneCheck.error);
-                    return;
+                  const reason = String(f.get("reason") ?? "");
+                  let body: Record<string, unknown>;
+                  if (receptionist && patientMode === "walkin") {
+                    const nameCheck = validatePersonName(walkInName, "Patient full name");
+                    if (!nameCheck.ok) {
+                      setError(nameCheck.error);
+                      return;
+                    }
+                    const phoneCheck = validatePhoneNumber(walkInPhone);
+                    if (!phoneCheck.ok) {
+                      setError(phoneCheck.error);
+                      return;
+                    }
+                    const cleanEmail = walkInEmail.trim();
+                    body = {
+                      walkIn: {
+                        fullName: nameCheck.value,
+                        phone: phoneCheck.value,
+                        ...(cleanEmail ? { email: cleanEmail } : {}),
+                      },
+                      scheduledAt: time,
+                      reason,
+                    };
+                  } else if (receptionist && patientMode === "lookup") {
+                    if (!lookupPatient?.id) {
+                      setError("Search and select a registered patient by email first.");
+                      return;
+                    }
+                    body = {
+                      patientId: lookupPatient.id,
+                      scheduledAt: time,
+                      reason,
+                    };
+                  } else {
+                    const patientId = String(f.get("patientId") ?? "");
+                    if (!patientId) {
+                      setError("Choose a patient before booking.");
+                      return;
+                    }
+                    body = {
+                      patientId,
+                      scheduledAt: time,
+                      reason,
+                    };
                   }
-                  const cleanEmail = walkInEmail.trim();
-                  body = {
-                    walkIn: {
-                      fullName: nameCheck.value,
-                      phone: phoneCheck.value,
-                      ...(cleanEmail ? { email: cleanEmail } : {}),
-                    },
-                    scheduledAt: time,
-                    reason,
-                  };
-                } else if (receptionist && patientMode === "lookup") {
-                  if (!lookupPatient?.id) {
-                    setError("Search and select a registered patient by email first.");
-                    return;
-                  }
-                  body = {
-                    patientId: lookupPatient.id,
-                    scheduledAt: time,
-                    reason,
-                  };
-                } else {
-                  const patientId = String(f.get("patientId") ?? "");
-                  if (!patientId) {
-                    setError("Choose a patient before booking.");
-                    return;
-                  }
-                  body = {
-                    patientId,
-                    scheduledAt: time,
-                    reason,
-                  };
-                }
-                setBusy(true);
-                setError("");
-                void api(
-                  (admin ? "/admin/appointments" : "/staff/appointments") +
+                  setBusy(true);
+                  setError("");
+                  void api(
+                    (admin ? "/admin/appointments" : "/staff/appointments") +
                     "?clinicId=" +
                     encodeURIComponent(selected),
-                  {
-                    method: "POST",
-                    body,
-                  },
-                )
-                  .then(() => {
-                    setEdit(null);
-                    resetBookingState();
-                    remote.reload();
-                    window.dispatchEvent(new Event("queuecare:refresh"));
-                    window.dispatchEvent(new Event("queuecare:updated"));
-                  })
-                  .catch((e) => setError(friendlyError(e)))
-                  .finally(() => setBusy(false));
-              }}
-            >
-              {edit === "new" &&
-                (receptionist ? (
-                  <div className="space-y-3">
-                    <div
-                      role="group"
-                      aria-label="Patient booking type"
-                      className="flex flex-wrap gap-2"
-                    >
-                      {(
-                        [
-                          ["existing", "Existing patient"],
-                          ["lookup", "Find by email"],
-                          ["walkin", "New walk-in"],
-                        ] as const
-                      ).map(([mode, label]) => (
-                        <Btn
-                          key={mode}
-                          type="button"
-                          variant={patientMode === mode ? "secondary" : "ghost"}
-                          onClick={() => {
-                            setPatientMode(mode);
-                            setError("");
-                          }}
-                        >
-                          {label}
-                        </Btn>
-                      ))}
-                    </div>
-                    {patientMode === "existing" && <PatientPicker />}
-                    {patientMode === "lookup" && (
-                      <div className="space-y-3 rounded-lg border border-border p-3">
-                        <div className="flex flex-wrap items-end gap-2">
-                          <div className="min-w-0 w-full sm:min-w-[200px] sm:flex-1">
-                            <Field
-                              label="Registered patient email"
-                              type="email"
-                              value={lookupEmail}
-                              onChange={(e) => setLookupEmail(e.target.value)}
-                              placeholder="patient@example.com"
-                            />
-                          </div>
+                    {
+                      method: "POST",
+                      body,
+                    },
+                  )
+                    .then(() => {
+                      setEdit(null);
+                      resetBookingState();
+                      remote.reload();
+                      window.dispatchEvent(new Event("queuecare:refresh"));
+                      window.dispatchEvent(new Event("queuecare:updated"));
+                    })
+                    .catch((e) => setError(friendlyError(e)))
+                    .finally(() => setBusy(false));
+                }}
+              >
+                {edit === "new" &&
+                  (receptionist ? (
+                    <div className="space-y-3">
+                      <div
+                        role="group"
+                        aria-label="Patient booking type"
+                        className="flex flex-wrap gap-2"
+                      >
+                        {(
+                          [
+                            ["existing", "Existing patient"],
+                            ["lookup", "Find by email"],
+                            ["walkin", "New walk-in"],
+                          ] as const
+                        ).map(([mode, label]) => (
                           <Btn
+                            key={mode}
                             type="button"
-                            variant="secondary"
-                            disabled={lookupBusy || !lookupEmail.trim()}
-                            onClick={() => void findPatientByEmail()}
+                            variant={patientMode === mode ? "secondary" : "ghost"}
+                            onClick={() => {
+                              setPatientMode(mode);
+                              setError("");
+                            }}
                           >
-                            {lookupBusy ? "Searching…" : "Find patient"}
+                            {label}
                           </Btn>
+                        ))}
+                      </div>
+                      {patientMode === "existing" && <PatientPicker />}
+                      {patientMode === "lookup" && (
+                        <div className="space-y-3 rounded-lg border border-border p-3">
+                          <div className="flex flex-wrap items-end gap-2">
+                            <div className="min-w-0 w-full sm:min-w-[200px] sm:flex-1">
+                              <Field
+                                label="Registered patient email"
+                                type="email"
+                                value={lookupEmail}
+                                onChange={(e) => setLookupEmail(e.target.value)}
+                                placeholder="patient@example.com"
+                              />
+                            </div>
+                            <Btn
+                              type="button"
+                              variant="secondary"
+                              disabled={lookupBusy || !lookupEmail.trim()}
+                              onClick={() => void findPatientByEmail()}
+                            >
+                              {lookupBusy ? "Searching…" : "Find patient"}
+                            </Btn>
+                          </div>
+                          {lookupPatient && (
+                            <p className="text-sm font-medium text-foreground">
+                              Selected patient: {lookupPatient.name}
+                            </p>
+                          )}
                         </div>
-                        {lookupPatient && (
-                          <p className="text-sm font-medium text-foreground">
-                            Selected patient: {lookupPatient.name}
-                          </p>
-                        )}
-                      </div>
-                    )}
-                    {patientMode === "walkin" && (
-                      <div className="space-y-3 rounded-lg border border-border p-3">
-                        <Field
-                          label="Patient full name"
-                          name="walkInName"
-                          value={walkInName}
-                          maxLength={MAX_FULL_NAME_LENGTH}
-                          required
-                          onChange={(e) => setWalkInName(e.target.value)}
-                        />
-                        <Field
-                          label="Phone number"
-                          name="walkInPhone"
-                          value={walkInPhone}
-                          maxLength={MAX_PHONE_LENGTH}
-                          required
-                          onChange={(e) => setWalkInPhone(e.target.value)}
-                        />
-                        <Field
-                          label="Email (optional)"
-                          name="walkInEmail"
-                          type="email"
-                          value={walkInEmail}
-                          maxLength={254}
-                          onChange={(e) => setWalkInEmail(e.target.value)}
-                        />
-                      </div>
-                    )}
-                  </div>
-                ) : (
-                  <PatientPicker />
-                ))}
-              <AppointmentSlotPicker
-                clinicId={edit && edit !== "new" ? edit.clinicId : selected}
-                exclude={edit && edit !== "new" ? edit.id : undefined}
-                defaultValue={edit && edit !== "new" ? edit.scheduledAt : date}
-                refresh={error ? 1 : 0}
-              />
-              {edit === "new" && <Field label="Reason (optional)" name="reason" maxLength={300} />}
-              <Btn disabled={busy}>{edit === "new" ? "Book appointment" : "Reschedule"}</Btn>
-            </form>
-          )}
+                      )}
+                      {patientMode === "walkin" && (
+                        <div className="space-y-3 rounded-lg border border-border p-3">
+                          <Field
+                            label="Patient full name"
+                            name="walkInName"
+                            value={walkInName}
+                            maxLength={MAX_FULL_NAME_LENGTH}
+                            required
+                            onChange={(e) => setWalkInName(e.target.value)}
+                          />
+                          <Field
+                            label="Phone number"
+                            name="walkInPhone"
+                            value={walkInPhone}
+                            maxLength={MAX_PHONE_LENGTH}
+                            required
+                            onChange={(e) => setWalkInPhone(e.target.value)}
+                          />
+                          <Field
+                            label="Email (optional)"
+                            name="walkInEmail"
+                            type="email"
+                            value={walkInEmail}
+                            maxLength={254}
+                            onChange={(e) => setWalkInEmail(e.target.value)}
+                          />
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <PatientPicker />
+                  ))}
+                <AppointmentSlotPicker
+                  clinicId={edit && edit !== "new" ? edit.clinicId : selected}
+                  exclude={edit && edit !== "new" ? edit.id : undefined}
+                  defaultValue={edit && edit !== "new" ? edit.scheduledAt : date}
+                  refresh={error ? 1 : 0}
+                />
+                {edit === "new" && <Field label="Reason (optional)" name="reason" maxLength={300} />}
+                <Btn disabled={busy}>{edit === "new" ? "Book appointment" : "Reschedule"}</Btn>
+              </form>
+            )}
           {edit && edit !== "new" && (
             <div className="mt-4 flex flex-wrap gap-2 border-t border-border pt-4">
               {[
@@ -468,10 +467,10 @@ export function AppointmentCalendar() {
                     ? edit.status === "scheduled"
                     : state === "checked_in"
                       ? ["scheduled", "confirmed"].includes(edit.status) &&
-                        edit.scheduledAt.startsWith(todayKey())
+                      edit.scheduledAt.startsWith(todayKey())
                       : state === "no_show"
                         ? ["scheduled", "confirmed"].includes(edit.status) &&
-                          edit.scheduledAt.slice(0, 10) <= todayKey()
+                        edit.scheduledAt.slice(0, 10) <= todayKey()
                         : !["completed", "cancelled", "no_show"].includes(edit.status),
                 )
                 .map(([s, label]) => (

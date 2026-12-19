@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { CalendarCheck, Layers } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/api/client";
 import { AppointmentSlotPicker } from "@/components/appointment-slot-picker";
-import { ClinicalLoading, useClinicalData } from "@/components/clinical";
+import { ClinicalLoading, useClinicalData, useVisibilityRefresh } from "@/components/clinical";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import {
   clinicTodayKey,
@@ -109,48 +109,81 @@ export function DoctorHomeOverview() {
   const [rescheduleApt, setRescheduleApt] = useState<Appointment | null>(null);
   const [rescheduleBusy, setRescheduleBusy] = useState(false);
   const [rescheduleError, setRescheduleError] = useState("");
+  const [availabilityTick, setAvailabilityTick] = useState(0);
+
+  const reloadRef = useRef({
+    today: todayRemote.reload,
+    appts: allApptsRemote.reload,
+    clinics: clinicsRemote.reload,
+  });
+  reloadRef.current = {
+    today: todayRemote.reload,
+    appts: allApptsRemote.reload,
+    clinics: clinicsRemote.reload,
+  };
+  const syncChannelRef = useRef<BroadcastChannel | null>(null);
+
+  const reloadAppointments = useCallback(() => {
+    reloadRef.current.today();
+    reloadRef.current.appts();
+  }, []);
+
+  const reloadClinicsAndAvailability = useCallback(() => {
+    reloadRef.current.clinics();
+    setAvailabilityTick((t) => t + 1);
+  }, []);
+
+  useVisibilityRefresh(reloadAppointments);
 
   useEffect(() => {
-    const reload = () => {
-      todayRemote.reload();
-      allApptsRemote.reload();
-      clinicsRemote.reload();
-    };
-    const onVisible = () => {
-      if (!document.hidden) reload();
-    };
-    const timer = window.setInterval(onVisible, 5000);
-    window.addEventListener("queuecare:updated", reload);
-    window.addEventListener("focus", reload);
-    document.addEventListener("visibilitychange", onVisible);
+    const onAppointmentsUpdated = () => reloadAppointments();
+    const onClinicsUpdated = () => reloadClinicsAndAvailability();
+    window.addEventListener("queuecare:appointments-updated", onAppointmentsUpdated);
+    window.addEventListener("queuecare:updated", onAppointmentsUpdated);
+    window.addEventListener("queuecare:clinics", onClinicsUpdated);
     let bc: BroadcastChannel | null = null;
     try {
       bc = new BroadcastChannel("queuecare-sync");
-      bc.onmessage = reload;
+      syncChannelRef.current = bc;
+      bc.onmessage = (event) => {
+        if (event.data === "clinics") {
+          onClinicsUpdated();
+        } else {
+          onAppointmentsUpdated();
+        }
+      };
     } catch {}
     return () => {
-      clearInterval(timer);
-      window.removeEventListener("queuecare:updated", reload);
-      window.removeEventListener("focus", reload);
-      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("queuecare:appointments-updated", onAppointmentsUpdated);
+      window.removeEventListener("queuecare:updated", onAppointmentsUpdated);
+      window.removeEventListener("queuecare:clinics", onClinicsUpdated);
+      if (syncChannelRef.current === bc) syncChannelRef.current = null;
       bc?.close();
     };
-  }, []);
+  }, [reloadAppointments, reloadClinicsAndAvailability]);
 
   const todayKey = todayRemote.data?.date ?? clinicTodayKey();
   const clinics = clinicsRemote.data ?? todayRemote.data?.clinics ?? [];
-  const activeClinics = clinics.filter((c) => c.active !== false);
+  const activeClinics = useMemo(() => clinics.filter((c) => c.active !== false), [clinics]);
+  const activeClinicIdsKey = useMemo(
+    () => activeClinics.map((c) => c.id).join(","),
+    [activeClinics],
+  );
   const allAppointments = allApptsRemote.data ?? [];
 
   // Load working days for each clinic to display in Clinic Distribution
   useEffect(() => {
-    if (!activeClinics.length) return;
+    const clinicIds = activeClinicIdsKey ? activeClinicIdsKey.split(",") : [];
+    if (!clinicIds.length) {
+      setClinicDays({});
+      return;
+    }
     let cancelled = false;
     void Promise.all(
-      activeClinics.map(async (c) => {
+      clinicIds.map(async (clinicId) => {
         try {
           const res = await api<{ windows: ScheduleWindow[] }>(
-            `/admin/doctor-availability?clinicId=${encodeURIComponent(c.id)}`,
+            `/admin/doctor-availability?clinicId=${encodeURIComponent(clinicId)}`,
           );
           const days = Array.from(
             new Set((res.windows ?? []).map((w) => DAY_LABELS[w.weekday] ?? "Mon")),
@@ -159,9 +192,9 @@ export function DoctorHomeOverview() {
               DISPLAY_DAY_ORDER.indexOf(a as (typeof DISPLAY_DAY_ORDER)[number]) -
               DISPLAY_DAY_ORDER.indexOf(b as (typeof DISPLAY_DAY_ORDER)[number]),
           );
-          return [c.id, days] as const;
+          return [clinicId, days] as const;
         } catch {
-          return [c.id, [] as string[]] as const;
+          return [clinicId, [] as string[]] as const;
         }
       }),
     ).then((entries) => {
@@ -173,7 +206,7 @@ export function DoctorHomeOverview() {
     return () => {
       cancelled = true;
     };
-  }, [clinicsRemote.data, todayRemote.data]);
+  }, [activeClinicIdsKey, availabilityTick]);
 
   // Also query clinical search when user types a disease/keyword
   useEffect(() => {
@@ -298,9 +331,10 @@ export function DoctorHomeOverview() {
         `Appointment rescheduled to ${formatDateOnly(scheduledAt.slice(0, 10))} at ${formatTime12h(scheduledAt.slice(11))}`,
       );
       setRescheduleApt(null);
-      todayRemote.reload();
-      allApptsRemote.reload();
-      window.dispatchEvent(new Event("queuecare:updated"));
+      window.dispatchEvent(new Event("queuecare:appointments-updated"));
+      try {
+        syncChannelRef.current?.postMessage("appointments-updated");
+      } catch {}
     } catch (err) {
       setRescheduleError(friendlyError(err));
     } finally {

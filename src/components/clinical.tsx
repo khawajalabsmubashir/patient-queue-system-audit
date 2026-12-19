@@ -34,12 +34,29 @@ export function invalidateClinicalCache(prefix?: string) {
   }
 }
 
+const APPOINTMENT_CACHE_PREFIXES = [
+  "/admin/today",
+  "/admin/appointments",
+  "/admin/appointment-flow",
+  "/admin/consultation-patients",
+  "/staff/appointment-flow",
+  "/staff/state",
+  "/patient/appointments",
+];
+
+function invalidateAppointmentCache() {
+  for (const prefix of APPOINTMENT_CACHE_PREFIXES) {
+    invalidateClinicalCache(prefix);
+  }
+}
+
 function ensureCacheListeners() {
   if (listenersRegistered || typeof window === "undefined") return;
   listenersRegistered = true;
   window.addEventListener("queuecare:invalidate-cache", () => invalidateClinicalCache());
   window.addEventListener("queuecare:refresh", () => invalidateClinicalCache());
   window.addEventListener("queuecare:updated", () => invalidateClinicalCache());
+  window.addEventListener("queuecare:appointments-updated", invalidateAppointmentCache);
   window.addEventListener("queuecare:clear-cache", () => clearClinicalCache());
   window.addEventListener("queuecare:session-expired", () => clearClinicalCache());
 }
@@ -126,6 +143,36 @@ export function useClinicalData<T>(
   }, [path, attempt, options?.keepPreviousData]);
 
   return { data, error, reload };
+}
+
+/**
+ * Refreshes data once when returning to a visible tab after `cooldownMs`,
+ * coalescing back-to-back `visibilitychange` and `focus` events.
+ */
+export function useVisibilityRefresh(
+  onRefresh: () => void,
+  { enabled = true, cooldownMs = CLINICAL_STALE_MS }: { enabled?: boolean; cooldownMs?: number } = {},
+) {
+  const onRefreshRef = useRef(onRefresh);
+  onRefreshRef.current = onRefresh;
+
+  useEffect(() => {
+    if (!enabled || typeof window === "undefined" || typeof document === "undefined") return;
+    let lastRefreshAt = Date.now();
+    const maybeRefresh = () => {
+      if (document.hidden || document.visibilityState === "hidden") return;
+      const now = Date.now();
+      if (now - lastRefreshAt < cooldownMs) return;
+      lastRefreshAt = now;
+      onRefreshRef.current();
+    };
+    window.addEventListener("focus", maybeRefresh);
+    document.addEventListener("visibilitychange", maybeRefresh);
+    return () => {
+      window.removeEventListener("focus", maybeRefresh);
+      document.removeEventListener("visibilitychange", maybeRefresh);
+    };
+  }, [enabled, cooldownMs]);
 }
 export function ClinicalLoading({
   error,

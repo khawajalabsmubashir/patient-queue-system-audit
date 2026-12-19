@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { MapPin, Plus, SlidersHorizontal, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
@@ -49,6 +49,7 @@ function ClinicsAndSchedule() {
   const [error, setError] = useState("");
   const [deletingClinic, setDeletingClinic] = useState<ManagedClinic | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
+  const [scheduleVersion, setScheduleVersion] = useState(0);
 
   useEffect(() => {
     if (!modalOpen && !deletingClinic) return;
@@ -82,8 +83,14 @@ function ClinicsAndSchedule() {
       setDeletingClinic(null);
       invalidateClinicalCache("/admin/clinics");
       clinicsRemote.reload();
+      setScheduleVersion((v) => v + 1);
       window.dispatchEvent(new Event("queuecare:clinics"));
       window.dispatchEvent(new Event("queuecare:updated"));
+      try {
+        const bc = new BroadcastChannel("queuecare-sync");
+        bc.postMessage("clinics");
+        bc.close();
+      } catch { }
     } catch (err) {
       toast.error(friendlyError(err));
     } finally {
@@ -91,20 +98,29 @@ function ClinicsAndSchedule() {
     }
   };
 
-  const clinics = (clinicsRemote.data ?? []).filter((c) => c.active !== false);
+  const clinics = useMemo(
+    () => (clinicsRemote.data ?? []).filter((c) => c.active !== false),
+    [clinicsRemote.data],
+  );
+  const activeClinicIdsKey = useMemo(() => clinics.map((c) => c.id).join(","), [clinics]);
 
   useEffect(() => {
-    if (!clinics.length) return;
+    const clinicIds = activeClinicIdsKey ? activeClinicIdsKey.split(",") : [];
+    if (!clinicIds.length) {
+      setSchedules({});
+      return;
+    }
     let cancelled = false;
+    const emptySchedule: ClinicScheduleInfo = { windows: [], slotMinutes: 20 };
     void Promise.all(
-      clinics.map(async (c) => {
+      clinicIds.map(async (clinicId) => {
         try {
           const data = await api<ClinicScheduleInfo>(
-            `/admin/doctor-availability?clinicId=${encodeURIComponent(c.id)}`,
+            `/admin/doctor-availability?clinicId=${encodeURIComponent(clinicId)}`,
           );
-          return [c.id, data] as const;
+          return [clinicId, data] as const;
         } catch {
-          return [c.id, { windows: [], slotMinutes: 20 }] as const;
+          return [clinicId, emptySchedule] as const;
         }
       }),
     ).then((entries) => {
@@ -116,7 +132,7 @@ function ClinicsAndSchedule() {
     return () => {
       cancelled = true;
     };
-  }, [clinicsRemote.data]);
+  }, [activeClinicIdsKey, scheduleVersion]);
 
   const openModal = (clinic?: ManagedClinic) => {
     setError("");
@@ -191,13 +207,13 @@ function ClinicsAndSchedule() {
 
       const saved = editingClinic
         ? await api<ManagedClinic>(`/admin/clinics/${encodeURIComponent(editingClinic.id)}`, {
-            method: "PUT",
-            body: clinicPayload,
-          })
+          method: "PUT",
+          body: clinicPayload,
+        })
         : await api<ManagedClinic>("/admin/clinics", {
-            method: "POST",
-            body: clinicPayload,
-          });
+          method: "POST",
+          body: clinicPayload,
+        });
 
       const windows: AvailabilityWindow[] = selectedDays.map((d) => ({
         weekday: DAY_LABELS.indexOf(d as (typeof DAY_LABELS)[number]),
@@ -217,8 +233,14 @@ function ClinicsAndSchedule() {
       setModalOpen(false);
       invalidateClinicalCache("/admin/clinics");
       clinicsRemote.reload();
+      setScheduleVersion((v) => v + 1);
       window.dispatchEvent(new Event("queuecare:clinics"));
       window.dispatchEvent(new Event("queuecare:updated"));
+      try {
+        const bc = new BroadcastChannel("queuecare-sync");
+        bc.postMessage("clinics");
+        bc.close();
+      } catch { }
     } catch (err) {
       setError(friendlyError(err));
     } finally {
@@ -459,11 +481,10 @@ function ClinicsAndSchedule() {
                         key={day}
                         type="button"
                         onClick={() => toggleDay(day)}
-                        className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition ${
-                          active
+                        className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition ${active
                             ? "bg-teal-600 text-white border-teal-600"
                             : "border-slate-200 text-slate-600 hover:bg-slate-50"
-                        }`}
+                          }`}
                       >
                         {day}
                       </button>

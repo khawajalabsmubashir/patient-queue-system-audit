@@ -9,7 +9,7 @@ import {
 } from "@/components/appointment-files";
 import { AppointmentSlotPicker } from "@/components/appointment-slot-picker";
 import { AppointmentStatusBadge } from "@/components/appointment-tokens";
-import { ClinicalLoading, useClinicalData } from "@/components/clinical";
+import { ClinicalLoading, useClinicalData, useVisibilityRefresh } from "@/components/clinical";
 import { SelectField } from "@/components/form-controls";
 import { Btn, Field } from "@/components/qc";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -126,18 +126,20 @@ export function PatientDashboardView() {
       previous.map((f) => (f.key === key ? { ...f, state, error: fileErr } : f)),
     );
 
-  // Refresh appointment list on visibility/update events
+  // Refresh appointment list on visibility return or update events
+  useVisibilityRefresh(() => {
+    appts.reload();
+    visitsRemote.reload();
+  });
   useEffect(() => {
     const reload = () => {
-      if (document.visibilityState === "visible") {
-        appts.reload();
-        visitsRemote.reload();
-      }
+      appts.reload();
+      visitsRemote.reload();
     };
-    const timer = setInterval(reload, 60000);
+    window.addEventListener("queuecare:appointments-updated", reload);
     window.addEventListener("queuecare:updated", reload);
     return () => {
-      clearInterval(timer);
+      window.removeEventListener("queuecare:appointments-updated", reload);
       window.removeEventListener("queuecare:updated", reload);
     };
   }, [appts.reload, visitsRemote.reload]);
@@ -415,7 +417,6 @@ export function PatientDashboardView() {
       setDetailAppointment(null);
       setConfirmCancel(false);
       setStatusMessage("Appointment cancelled.");
-      appts.reload();
       summary.reload();
       window.dispatchEvent(new Event("queuecare:refresh"));
       window.dispatchEvent(new Event("queuecare:updated"));
@@ -1286,7 +1287,6 @@ export function PatientDashboardView() {
                   apptId = booked.id;
                   tokenCode = booked.token?.tokenCode ?? "";
                   patient.reload();
-                  appts.reload();
                   summary.reload();
                   window.dispatchEvent(new Event("queuecare:refresh"));
                   window.dispatchEvent(new Event("queuecare:updated"));

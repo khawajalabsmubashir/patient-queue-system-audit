@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { Btn } from "@/components/qc";
 import { ConfirmAction } from "@/components/queue-feedback";
-import { useClinicalData } from "@/components/clinical";
+import { useClinicalData, useVisibilityRefresh } from "@/components/clinical";
 import { api } from "@/api/client";
 import { friendlyError } from "@/services/errors";
 import { useClinicContext, type ClinicOption } from "@/providers/clinic-provider";
@@ -250,14 +250,13 @@ function NextAppointmentCard({
 export function AppointmentTokens() {
   const remote = useClinicalData<Appointment[]>("/patient/appointments");
   const { clinics, selected } = useClinicContext();
+  useVisibilityRefresh(() => remote.reload());
   useEffect(() => {
-    const refresh = () => {
-      if (document.visibilityState === "visible") remote.reload();
-    };
-    const timer = setInterval(refresh, 30000);
+    const refresh = () => remote.reload();
+    window.addEventListener("queuecare:appointments-updated", refresh);
     window.addEventListener("queuecare:updated", refresh);
     return () => {
-      clearInterval(timer);
+      window.removeEventListener("queuecare:appointments-updated", refresh);
       window.removeEventListener("queuecare:updated", refresh);
     };
   }, [remote.reload]);
